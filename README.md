@@ -15,4 +15,4 @@ Moves are sent through a free public relay (MQTT over secure WebSockets), so it 
 Local run (optional): `npm install && npm start` and open http://localhost:3000
 
 ## Images
-The arm-wrestling scene is an AI-generated image. It is never cut: the arms move by smoothly warping the photo (WebGL), pivoting each forearm from its elbow.
+The fight is shown with 12 AI-generated frames (from an even match to a full pin), seen from slightly above. The game shows the frame that matches the fight, mirrored when the other side is winning.

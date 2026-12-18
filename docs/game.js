@@ -600,107 +600,60 @@ function drawArms(t, strainMe, strainOp) {
   drawClasp(h, k, strainMe, strainOp, t);
 }
 
-// ---- photo scene: the original picture, never cut. The arms move by smoothly warping the photo
-// (WebGL): each forearm pivots from its planted elbow and the fists travel toward the loser.
-// The warp fades out gradually, so there is no edge or hole anywhere.
-const PHOTO = { scene: new Image(), skin: new Image(), ready: 0 };
-PHOTO.scene.onload = () => { PHOTO.ready++; };
-PHOTO.skin.onload = () => { PHOTO.ready++; };
-PHOTO.skin.src = 'assets/skin.png?v=1797622599';
-PHOTO.scene.src = 'assets/scene.jpg?v=1797622599';
-const photoMode = () => PHOTO.ready > 1;
-const IMG_W = 1152, IMG_H = 864;
-const P0 = [570, 382];                    // the fists
-const E1 = [405, 632], E2 = [712, 606];   // elbows (left, right)
+// ---- photo scene: 12 real frames, seen from slightly above, from an even match (1) to a full pin (12).
+// The game shows the frame that matches the fight. The frames show the right man winning;
+// when the left man is winning the same frames are shown mirrored.
+const FR = { imgs: [], ready: 0 };
+for (let i = 1; i <= 12; i++) {
+  const im = new Image(); im.onload = () => { FR.ready++; };
+  im.src = `assets/fight/f${String(i).padStart(2, '0')}.jpg?v=1797623377`;
+  FR.imgs.push(im);
+}
+const photoMode = () => FR.ready === 12;
+const FW = 728, FH = 664;
 
 function photoGeom() {
-  // show the whole picture (nothing cropped); spare space gets a blurred backdrop
-  const sc = Math.min(W / IMG_W, H / IMG_H);
-  return { sc, ox: (W - IMG_W * sc) / 2, oy: (H - IMG_H * sc) / 2 };
+  const sc = Math.min(W / FW, H / FH);
+  return { sc, ox: (W - FW * sc) / 2, oy: (H - FH * sc) / 2 };
 }
-function handShift(t, strain) {          // where the fists move to, in picture pixels
-  const k = -viewPos;                     // > 0: I (left) am winning
-  return [62 * k + Math.sin(t / 23) * strain * 2, 62 * Math.pow(Math.abs(k), 1.2) + Math.cos(t / 19) * strain * 1.5, 0.45 * k];
+const leanK = () => -viewPos;            // > 0: I (left) am winning
+function fistAt(a) {                     // where the fists are in a frame, 0..1 of the picture
+  return [0.51 - 0.1 * a, 0.51 + 0.2 * a];
 }
 function photoClasp() {
-  const g = photoGeom(), d = handShift(0, 0);
-  return { x: g.ox + (P0[0] + d[0]) * g.sc, y: g.oy + (P0[1] + d[1]) * g.sc, ang: 0 };
+  const g = photoGeom(), k = leanK(), f = fistAt(Math.abs(k));
+  const fx = k > 0 ? 1 - f[0] : f[0];
+  return { x: g.ox + fx * FW * g.sc, y: g.oy + f[1] * FH * g.sc, ang: 0 };
 }
-
-let warp = null;
-function initWarp() {
-  const c = document.createElement('canvas'); c.width = IMG_W; c.height = IMG_H;
-  const gl = c.getContext('webgl', { premultipliedAlpha: false });
-  if (!gl) return (warp = false);
-  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}'));
-  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision highp float;
-varying vec2 v; uniform sampler2D tex, soft, skin; uniform vec2 D; uniform float A;
-const vec2 S = vec2(${IMG_W}.,${IMG_H}.), P = vec2(${P0}.), E1 = vec2(${E1}.), E2 = vec2(${E2}.);
-float arm(vec2 q, vec2 e){            // 1 along the forearm near the fist, 0 at the elbow and away from the arm
-  vec2 a = P - e; float L = length(a); vec2 u = a / L;
-  vec2 r = q - e; float t = dot(r, u) / L; float side = abs(r.x*u.y - r.y*u.x);
-  return smoothstep(0., 1., t) * (1. - smoothstep(1.05, 1.35, t)) * (1. - smoothstep(40., 190., side));
-}
-void main(){
-  vec2 q = vec2(v.x, 1. - v.y) * S;
-  vec2 o = q - P; o.y *= o.y < 0. ? 1.3 : 1.;                   // reach less into the trees above
-  float w = max(max(arm(q, E1), arm(q, E2)), 1. - smoothstep(60., 210., length(o)));
-  w *= smoothstep(95., 165., length(q - vec2(349., 255.))) * smoothstep(95., 165., length(q - vec2(814., 245.)));   // faces stay still
-  float up = smoothstep(235., 315., q.y);                        // trees above the fists stay still
-  w *= up;
-  float a = -A * (1. - smoothstep(45., 110., length(q - P))) * up;   // the fists tilt toward the loser
-  vec2 r = q - D * w - P;
-  vec2 uv = (P + vec2(cos(a)*r.x - sin(a)*r.y, sin(a)*r.x + cos(a)*r.y)) / S;
-  // stretched background goes softly out of focus (depth of field); skin stays sharp
-  float bend = clamp((length(D) * w + abs(a) * 90.) / 45., 0., 1.) * (1. - texture2D(skin, uv).r);
-  gl_FragColor = mix(texture2D(tex, uv), texture2D(soft, uv), bend);
-}`));
-  gl.linkProgram(prog); gl.useProgram(prog);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const blurred = document.createElement('canvas'); blurred.width = IMG_W; blurred.height = IMG_H;
-  const bx = blurred.getContext('2d'); bx.filter = 'blur(16px)'; bx.drawImage(PHOTO.scene, 0, 0);
-  [['tex', PHOTO.scene], ['soft', blurred], ['skin', PHOTO.skin]].forEach(([name, img], i) => {
-    gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-    gl.uniform1i(gl.getUniformLocation(prog, name), i);
-  });
-  gl.viewport(0, 0, IMG_W, IMG_H);
-  warp = { c, gl, D: gl.getUniformLocation(prog, 'D'), A: gl.getUniformLocation(prog, 'A') };
-}
-
 let backdrop = null, backdropKey = '';
 function drawPhotoBackground() {
-  const g = photoGeom();
-  if (backdropKey !== W + 'x' + H) {           // blurred, darker copy of the scene for the margins
+  if (backdropKey !== W + 'x' + H) {      // blurred, darker copy of the scene for the margins
     backdrop = document.createElement('canvas'); backdrop.width = Math.ceil(W / 4); backdrop.height = Math.ceil(H / 4);
-    const b = backdrop.getContext('2d'), cs = Math.max(backdrop.width / IMG_W, backdrop.height / IMG_H);
+    const b = backdrop.getContext('2d'), cs = Math.max(backdrop.width / FW, backdrop.height / FH);
     b.filter = 'blur(6px) brightness(.55)';
-    b.drawImage(PHOTO.scene, (backdrop.width - IMG_W * cs) / 2, (backdrop.height - IMG_H * cs) / 2, IMG_W * cs, IMG_H * cs);
+    b.drawImage(FR.imgs[0], (backdrop.width - FW * cs) / 2, (backdrop.height - FH * cs) / 2, FW * cs, FH * cs);
     backdropKey = W + 'x' + H;
   }
   ctx.drawImage(backdrop, 0, 0, W, H);
 }
-function drawPhotoArms(t, strainMe, strainOp) {
-  const g = photoGeom(), strain = Math.max(strainMe, strainOp);
-  if (warp === null) initWarp();
-  let src = PHOTO.scene;
-  if (warp) {
-    const d = handShift(t, strain);
-    warp.gl.uniform2f(warp.D, d[0], d[1]); warp.gl.uniform1f(warp.A, d[2]);
-    warp.gl.drawArrays(warp.gl.TRIANGLE_STRIP, 0, 4);
-    src = warp.c;
-  }
-  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 40;
-  ctx.filter = `saturate(${1 + strain * .15}) contrast(${1.02 + strain * .04})`;
-  ctx.drawImage(src, g.ox, g.oy, IMG_W * g.sc, IMG_H * g.sc);
+function drawFrames(a, mirror, alpha, g, jx, jy) {
+  const idx = Math.min(11, Math.max(0, a * 11)), i0 = Math.floor(idx), i1 = Math.min(11, i0 + 1);
+  const f = idx - i0, mix = f < .3 ? 0 : f > .7 ? 1 : (f - .3) / .4;   // mostly one real frame at a time
+  ctx.save();
+  ctx.translate(g.ox + jx, g.oy + jy); ctx.scale(g.sc, g.sc);
+  if (mirror) { ctx.translate(FW, 0); ctx.scale(-1, 1); }
+  ctx.globalAlpha = alpha; ctx.drawImage(FR.imgs[i0], 0, 0, FW, FH);
+  if (mix > 0) { ctx.globalAlpha = alpha * mix; ctx.drawImage(FR.imgs[i1], 0, 0, FW, FH); }
   ctx.restore();
+}
+function drawPhotoArms(t, strainMe, strainOp) {
+  const g = photoGeom(), strain = Math.max(strainMe, strainOp), k = leanK();
+  const jx = Math.sin(t / 23) * strain * 1.5, jy = Math.cos(t / 19) * strain * 1.2;
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 40; ctx.fillStyle = '#000';
+  ctx.fillRect(g.ox, g.oy, FW * g.sc, FH * g.sc); ctx.restore();
+  const m = Math.min(1, Math.max(0, (k + .05) / .1));   // crossfade between the two sides near even
+  if (m < 1) drawFrames(Math.abs(k), false, 1, g, jx, jy);
+  if (m > 0) drawFrames(Math.abs(k), true, m, g, jx, jy);
 }
 
 let last = performance.now();
