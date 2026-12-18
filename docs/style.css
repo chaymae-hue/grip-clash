@@ -61,3 +61,27 @@ kbd { background: #2c2155; border-radius: 4px; padding: 1px 6px; font-family: in
 #arrows { position: fixed; bottom: 26px; right: 16px; display: grid; grid-template-columns: repeat(4, 52px); gap: 6px; }
 #arrows button { padding: 10px 0; font-size: 20px; background: linear-gradient(#ffe27a, #e0b000); box-shadow: 0 4px 0 #8a6b00; color: #120c24; touch-action: manipulation; }
 @media (min-width: 900px) and (hover: hover) { #arrows { display: none; } }
+
+/* chat + voice panel */
+#social { position: fixed; left: 14px; bottom: 14px; width: min(300px, calc(100vw - 28px)); z-index: 5;
+  background: rgba(13, 8, 32, .88); border: 2px solid #3a2b6b; border-radius: 16px; backdrop-filter: blur(6px);
+  display: flex; flex-direction: column; overflow: hidden; }
+.shead { display: flex; gap: 6px; padding: 8px; align-items: center; }
+.shead button { padding: 8px 10px; font-size: 13px; box-shadow: 0 3px 0 #8d0f39; }
+.shead button.ghost { box-shadow: none; opacity: .9; font-size: 18px; padding: 4px 8px; position: relative; }
+#micBtn { flex: 1; background: linear-gradient(#4a3a80, #2c2155); box-shadow: 0 3px 0 #160f30; }
+#micBtn.on { background: linear-gradient(#3dff9a, #12b866); color: #062014; box-shadow: 0 3px 0 #0a6b3a; }
+.badge { position: absolute; top: -2px; right: -4px; background: #ff3d7f; color: #fff; border-radius: 9px;
+  font-size: 11px; min-width: 18px; height: 18px; line-height: 18px; text-align: center; }
+.sbody { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
+#social.collapsed .sbody { display: none; }
+.vstat { font-size: 12px; opacity: .7; }
+#chatLog { height: 150px; overflow-y: auto; font-size: 14px; display: flex; flex-direction: column; gap: 3px; }
+#chatLog .msg { word-wrap: break-word; }
+#chatLog .msg b { color: #ff7fae; }
+#chatLog .msg.me b { color: #00e5ff; }
+#chatLog .msg.sys { opacity: .55; font-style: italic; font-size: 12px; }
+.crow { display: flex; gap: 6px; }
+.crow input { flex: 1; min-width: 0; padding: 8px 10px; font-size: 14px; text-align: left; }
+.crow button { padding: 8px 12px; font-size: 14px; box-shadow: 0 3px 0 #006277; }
+@media (max-width: 700px) { #social { bottom: auto; top: 70px; } }

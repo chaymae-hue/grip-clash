@@ -44,6 +44,11 @@ function connectBroker(i = 0) {
 }
 function pub(topic, obj) { mq && mq.publish(NS + roomCode + topic, JSON.stringify(obj)); }
 
+// chat / voice messages go straight to the other player
+function sendPeer(obj) {
+  if (isHost) { if (guest) pub('/g/' + guest.sid, obj); }
+  else pub('/h', { from: sid, m: obj });
+}
 function send(m) {
   if (isHost) hostRoom && hostRoom.fromHost(m);
   else pub('/h', { from: sid, m });
@@ -54,6 +59,7 @@ function teardown() {
   if (mq) { if (!isHost && roomCode) pub('/h', { from: sid, m: { t: 'bye' } });
     if (isHost && guest) pub('/g/' + guest.sid, { t: 'error', msg: 'The host left the room' }); const c = mq; setTimeout(() => c.end(true), 200); }
   mq = hostRoom = guest = null; isHost = false; roomCode = '';
+  socialReset();
 }
 function lostConnection(msg) {
   teardown();
@@ -88,11 +94,13 @@ async function createRoom(name) {
       if (guest) return; // duplicate hello
       if (!hostRoom.addGuest(d.m.name, toGuest)) return pub('/g/' + d.from, { t: 'error', msg: 'Room is full' });
       guest = { sid: d.from, seen: Date.now() };
+      socialPeer(true);
       return;
     }
     if (!guest || d.from !== guest.sid) return;
     guest.seen = Date.now();
-    if (d.m.t === 'bye') { guest = null; hostRoom.guestLeft(); return; }
+    if (d.m.t === 'bye') { guest = null; socialPeer(false); hostRoom.guestLeft(); return; }
+    if (SOCIAL[d.m.t]) return onSocial(d.m);
     if (d.m.t !== 'ping') hostRoom.fromGuest(d.m);
   });
   hostRoom = createHostRoom(code, name, m => handle(m));
@@ -100,7 +108,7 @@ async function createRoom(name) {
   timers.push(setInterval(() => {
     if (!guest) return;
     pub('/g/' + guest.sid, { t: 'ping' });
-    if (Date.now() - guest.seen > 8000) { guest = null; hostRoom.guestLeft(); }
+    if (Date.now() - guest.seen > 8000) { guest = null; socialPeer(false); hostRoom.guestLeft(); }
   }, 2000));
 }
 
@@ -113,7 +121,8 @@ async function joinRoom(code, name) {
     mq.on('message', (topic, payload) => {
       let m; try { m = JSON.parse(payload); } catch { return; }
       lastHostMsg = Date.now();
-      if (m.t === 'joined') { joined = true; setBusy(false); $('err').textContent = ''; }
+      if (m.t === 'joined') { joined = true; setBusy(false); $('err').textContent = ''; socialPeer(true); }
+      if (SOCIAL[m.t]) return onSocial(m);
       if (m.t === 'error') { setBusy(false); return lostConnection(m.msg); }
       if (m.t !== 'ping') handle(m);
     });
@@ -218,7 +227,7 @@ function hide(id) { $(id).classList.add('hidden'); }
 function showEl(id) { $(id).classList.remove('hidden'); }
 function show(screen) {
   ['menu', 'lobby', 'hud', 'mash', 'arrows'].forEach(hide);
-  if (screen === 'menu') showEl('menu');
+  if (screen === 'menu') { showEl('menu'); hide('social'); } else showEl('social');
   if (screen === 'lobby') { showEl('lobby'); hide('banner'); }
   if (screen === 'game') { showEl('hud'); showEl('mash'); showEl('arrows'); }
 }
@@ -251,6 +260,7 @@ function tap() {
 }
 let myPunch = 0;
 addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;   // typing in chat
   if (phase === 'menu' || phase === 'lobby') return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) tap(); }
   if (ARROW[e.key]) { e.preventDefault(); if (!e.repeat && phase === 'fight') send({ t: 'key', key: e.key }); }

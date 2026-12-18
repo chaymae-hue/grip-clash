@@ -50,8 +50,23 @@
   <button data-k="ArrowLeft">◀</button><button data-k="ArrowUp">▲</button><button data-k="ArrowDown">▼</button><button data-k="ArrowRight">▶</button>
 </div>
 
+<!-- Chat + voice -->
+<div id="social" class="hidden">
+  <div class="shead">
+    <button id="socialToggle" class="ghost" title="Show/hide chat">💬<span id="chatBadge" class="badge hidden"></span></button>
+    <button id="micBtn">🎤 Mic off</button>
+    <button id="spkBtn" class="ghost" title="Mute opponent">🔊</button>
+  </div>
+  <div class="sbody">
+    <div id="voiceStatus" class="vstat"></div>
+    <div id="chatLog"></div>
+    <div class="crow"><input id="chatInput" maxlength="200" placeholder="Message… (Enter)" autocomplete="off"><button id="chatSend" class="alt">➤</button></div>
+  </div>
+</div>
+
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="host.js"></script>
 <script src="game.js"></script>
+<script src="social.js"></script>
 </body>
 </html>
