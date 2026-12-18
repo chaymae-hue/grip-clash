@@ -600,43 +600,83 @@ function drawArms(t, strainMe, strainOp) {
   drawClasp(h, k, strainMe, strainOp, t);
 }
 
-// ---- photo scene: side view at a picnic table. The forearms + clasp are a cut-out layer;
-// the scene behind them was filled in, so the arms can lean while the elbows stay planted.
-const PHOTO = { scene: new Image(), arms: new Image(), ready: 0 };
-PHOTO.scene.onload = PHOTO.arms.onload = () => { PHOTO.ready++; };
-PHOTO.scene.src = 'assets/scene.jpg?v=1797620766'; PHOTO.arms.src = 'assets/forearms.png?v=1797620766';
-const photoMode = () => PHOTO.ready >= 2;
-const IMG_W = 1152, IMG_H = 864;          // scene size
-const ARMS_AT = [382, 317];               // where the cut-out sits in the scene
-const ELBOW_Y = 632;                      // elbows on the table: this line never moves
-const CLASP = [570, 372];                 // the fists
+// ---- photo scene: side view at a picnic table, built from one picture.
+// The arms are 3 solid pieces (left forearm, right forearm, clasped hands) that move like real arms:
+// elbows stay planted, the fists roll toward/away from the camera and sink toward the table,
+// and each forearm turns and foreshortens to follow. Nothing is bent or stretched sideways.
+const PHOTO = { scene: new Image(), clasp: new Image(), foreL: new Image(), foreR: new Image(), ready: 0 };
+for (const [k, f] of [['scene', 'scene.jpg'], ['clasp', 'clasp.png'], ['foreL', 'fore_l.png'], ['foreR', 'fore_r.png']]) {
+  PHOTO[k].onload = () => { PHOTO.ready++; };
+  PHOTO[k].src = `assets/${f}?v=1797621196`;
+}
+const photoMode = () => PHOTO.ready >= 4;
+const IMG_W = 1152, IMG_H = 864;     // scene size
+const ARMS_AT = [382, 317];          // where the arm pieces sit in the scene
+const P0 = [570, 382];               // the fists
+const E1 = [405, 632], E2 = [712, 606];   // elbows (left, right)
+const W1 = [545, 440], W2 = [600, 445];   // wrists, hidden under the fists
 
 function photoGeom() {
   const sc = Math.max(W / IMG_W, H / IMG_H);
   const ox = (W - IMG_W * sc) / 2, oy = Math.min(0, (H - IMG_H * sc) * .35);
-  // I'm on the left: when I win (viewPos -> -1) the fists go right, down onto the opponent's side
-  const k = -viewPos * 0.62, s = 1 - Math.abs(k) * .42;
-  return { sc, ox, oy, k, s };
+  return { sc, ox, oy };
 }
-function sceneToScreen(g, x, y) {
-  const xs = x - g.k * (y - ELBOW_Y), ys = ELBOW_Y + (y - ELBOW_Y) * g.s;
-  return { x: g.ox + xs * g.sc, y: g.oy + ys * g.sc };
+// k > 0: I (left) am winning. The fists sink and roll away from the camera; k < 0: toward it.
+function claspPose(t, strain) {
+  const k = -viewPos, ak = Math.abs(k);
+  const jx = Math.sin(t / 21) * strain * 1.4, jy = Math.cos(t / 17) * strain * 1.0;
+  return {
+    x: P0[0] + 10 * k + jx,
+    y: P0[1] + 72 * Math.pow(ak, 1.2) + jy,
+    s: 1 - 0.1 * k,
+    r: 0.16 * k,
+  };
 }
-function photoClasp() { const g = photoGeom(); return { ...sceneToScreen(g, CLASP[0], CLASP[1]), ang: 0 }; }
+function claspMap(c, p) {
+  const dx = p[0] - P0[0], dy = p[1] - P0[1], cs = Math.cos(c.r), sn = Math.sin(c.r);
+  return [c.x + c.s * (dx * cs - dy * sn), c.y + c.s * (dx * sn + dy * cs)];
+}
+function photoClasp() {
+  const g = photoGeom(), c = claspPose(0, 0);
+  return { x: g.ox + c.x * g.sc, y: g.oy + c.y * g.sc, ang: 0 };
+}
 function drawPhotoBackground() {
   const g = photoGeom();
   ctx.drawImage(PHOTO.scene, g.ox, g.oy, IMG_W * g.sc, IMG_H * g.sc);
 }
-function drawPhotoArms(t, strainMe, strainOp) {
-  const g = photoGeom();
-  const strain = Math.max(strainMe, strainOp);
-  const jx = Math.sin(t / 21) * strain * 1.6, jy = Math.cos(t / 17) * strain * 1.0;
+// forearm: turn around the elbow so the wrist lands at its new spot; keep its thickness
+function drawForearmPiece(img, E, Wr, Wn) {
+  const ux = Wr[0] - E[0], uy = Wr[1] - E[1], vx = Wn[0] - E[0], vy = Wn[1] - E[1];
+  const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy) || 1;
+  const nx = -uy, ny = ux;                         // perpendicular of the original axis
+  const mx = -vy / lv * lu, my = vx / lv * lu;     // same-width perpendicular of the new axis
+  // M maps u -> v and n -> m :  M = [v m] [u n]^-1
+  const det = ux * ny - nx * uy;
+  const ia = ny / det, ib = -uy / det, ic = -nx / det, id = ux / det;
+  const a = vx * ia + mx * ib, c = vx * ic + mx * id;
+  const b = vy * ia + my * ib, d = vy * ic + my * id;
   ctx.save();
-  ctx.translate(g.ox + jx, g.oy + jy); ctx.scale(g.sc, g.sc);
-  // shear around the elbow line: x' = x - k(y - ELBOW_Y), y' = ELBOW_Y + s(y - ELBOW_Y)
-  ctx.transform(1, 0, -g.k, g.s, g.k * ELBOW_Y, (1 - g.s) * ELBOW_Y);
+  ctx.transform(a, b, c, d, E[0] - (a * E[0] + c * E[1]), E[1] - (b * E[0] + d * E[1]));
+  ctx.drawImage(img, ARMS_AT[0], ARMS_AT[1]);
+  ctx.restore();
+}
+function drawPhotoArms(t, strainMe, strainOp) {
+  const g = photoGeom(), strain = Math.max(strainMe, strainOp);
+  const c = claspPose(t, strain);
+  ctx.save();
+  ctx.translate(g.ox, g.oy); ctx.scale(g.sc, g.sc);
   ctx.filter = `saturate(${1 + strain * .2}) contrast(${1.03 + strain * .05})`;
-  ctx.drawImage(PHOTO.arms, ARMS_AT[0], ARMS_AT[1]);
+  drawForearmPiece(PHOTO.foreR, E2, W2, claspMap(c, W2));
+  drawForearmPiece(PHOTO.foreL, E1, W1, claspMap(c, W1));
+  // soft contact shadow as the fists near the table
+  const low = Math.min(1, (c.y - P0[1]) / 72);
+  if (low > .05) {
+    ctx.filter = 'blur(10px)'; ctx.fillStyle = `rgba(20,14,8,${.35 * low})`;
+    ctx.beginPath(); ctx.ellipse(c.x, 600, 70 * c.s, 12, 0, 0, 7); ctx.fill();
+    ctx.filter = `saturate(${1 + strain * .2}) contrast(${1.03 + strain * .05})`;
+  }
+  ctx.translate(c.x, c.y); ctx.rotate(c.r); ctx.scale(c.s, c.s); ctx.translate(-P0[0], -P0[1]);
+  ctx.drawImage(PHOTO.clasp, ARMS_AT[0], ARMS_AT[1]);
   ctx.restore();
 }
 
