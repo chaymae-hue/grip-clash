@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Grip Clash — 2-player arm wrestling</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<!-- Menu -->
+<div id="menu" class="panel">
+  <h1>GRIP<span>CLASH</span></h1>
+  <p class="sub">Online arm wrestling. Two laptops. One winner.</p>
+  <input id="name" maxlength="14" placeholder="Your nickname" autocomplete="off">
+  <button id="create">Create room</button>
+  <div class="row">
+    <input id="code" maxlength="4" placeholder="CODE" autocomplete="off">
+    <button id="join" class="alt">Join</button>
+  </div>
+  <p id="err" class="err"></p>
+  <div class="how">
+    <b>How to play</b>
+    <span>Mash <kbd>SPACE</kbd> (or tap the button) to push.</span>
+    <span>When an arrow flashes, hit that <kbd>arrow key</kbd> first for a huge surge. Wrong key = stunned.</span>
+    <span>Mashing too fast drains your stamina. First to 2 rounds wins.</span>
+  </div>
+</div>
+
+<!-- Lobby -->
+<div id="lobby" class="panel hidden">
+  <p class="sub">Room code</p>
+  <div id="roomCode" class="bigcode">----</div>
+  <p class="sub">Send this code to your opponent</p>
+  <ul id="plist"></ul>
+  <button id="ready">I'm ready</button>
+  <button id="leave" class="ghost">Leave</button>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="side left"><div class="nm" id="n0"></div><div class="pips" id="w0"></div><div class="bar"><i id="s0"></i></div></div>
+  <div class="side right"><div class="nm" id="n1"></div><div class="pips" id="w1"></div><div class="bar"><i id="s1"></i></div></div>
+</div>
+<div id="banner" class="hidden"></div>
+<div id="prompt" class="hidden"></div>
+<button id="mash" class="hidden">PUSH!</button>
+<div id="arrows" class="hidden">
+  <button data-k="ArrowLeft">◀</button><button data-k="ArrowUp">▲</button><button data-k="ArrowDown">▼</button><button data-k="ArrowRight">▶</button>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="host.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
