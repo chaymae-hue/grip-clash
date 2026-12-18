@@ -603,7 +603,7 @@ function drawArms(t, strainMe, strainOp) {
 // ---- photo-real scene (free-license Pexels photos, arms cut out from the background) ----
 const PHOTO = { arms: new Image(), bar: new Image(), ready: 0 };
 PHOTO.arms.onload = PHOTO.bar.onload = () => { PHOTO.ready++; };
-PHOTO.arms.src = 'assets/arms.png'; PHOTO.bar.src = 'assets/bar.jpg';
+PHOTO.arms.src = 'assets/arms.png?v=1797620223'; PHOTO.bar.src = 'assets/bar.jpg?v=1797620223';
 const photoMode = () => PHOTO.ready >= 2;
 const ARMS_CLASP = [0.5, 0.16];   // where the fists are in the arms image (fraction of w/h)
 
