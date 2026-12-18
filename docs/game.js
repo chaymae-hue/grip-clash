@@ -290,109 +290,305 @@ function burst(color, n) {
     sparks.push({ x: c.x, y: c.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 3, life: 1, color });
   }
 }
+// Realistic look: everything is painted procedurally (no photos), lit by a warm lamp above the table.
 function geom() {
   const S = Math.min(W / 900, H / 650);
-  const cx = W / 2, tableY = H * 0.68;
-  return { S, cx, tableY, elbowDX: 150 * S, fore: 175 * S };
+  const cx = W / 2, tableY = H * 0.74;
+  return { S, cx, tableY, elbowDX: 150 * S, R: 205 * S };
 }
 function hands() {
   const g = geom();
   // pos -1 = I (left) win -> hands slam to the right side
-  const ang = -viewPos * 1.35;  // radians from vertical
-  const pivotY = g.tableY - 10 * g.S;
-  return { x: g.cx + Math.sin(ang) * g.fore * .95, y: pivotY - Math.cos(ang) * g.fore * .95, ang };
+  const ang = -viewPos * 1.12;  // radians from vertical
+  const pivotY = g.tableY - 16 * g.S;
+  return { x: g.cx + Math.sin(ang) * g.R, y: pivotY - Math.cos(ang) * g.R, ang };
+}
+
+// ---- colour + random helpers ----
+function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+function shade(hex, amt, a = 1) { // amt -1..1 (darken..lighten)
+  const [r, g, b] = hexToRgb(hex), f = amt < 0 ? 0 : 255, k = Math.abs(amt);
+  return `rgba(${Math.round(r + (f - r) * k)},${Math.round(g + (f - g) * k)},${Math.round(b + (f - b) * k)},${a})`;
+}
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const SKIN_ME = '#e8a47c', SKIN_OP = '#a8673f';
+const SHIRT_ME = '#1c7f93', SHIRT_OP = '#a3263c';
+
+// ---- static background (rebuilt on resize) ----
+let bg = null, bgKey = '';
+function buildBackground() {
+  const g = geom();
+  bg = document.createElement('canvas'); bg.width = W * DPR; bg.height = H * DPR;
+  const b = bg.getContext('2d'); b.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const r = rng(7);
+  // brick wall
+  b.fillStyle = '#1a1210'; b.fillRect(0, 0, W, H);
+  const bw = 64 * g.S, bh = 26 * g.S;
+  for (let y = 0, row = 0; y < g.tableY; y += bh, row++) {
+    for (let x = (row % 2) * -bw / 2; x < W; x += bw) {
+      const v = r();
+      b.fillStyle = `rgb(${58 + v * 30 | 0},${30 + v * 14 | 0},${24 + v * 10 | 0})`;
+      b.fillRect(x + 2, y + 2, bw - 4, bh - 4);
+    }
+  }
+  // grime noise
+  for (let i = 0; i < 2500; i++) { b.fillStyle = `rgba(0,0,0,${r() * .25})`; b.fillRect(r() * W, r() * g.tableY, 2 + r() * 3, 2 + r() * 3); }
+  // crowd silhouettes, out of focus
+  b.save(); b.filter = `blur(${5 * g.S}px)`; b.fillStyle = '#07050a';
+  for (let i = 0; i < 22; i++) {
+    const x = (i / 21) * W + (r() - .5) * 40 * g.S, y = g.tableY - (60 + r() * 50) * g.S, sc = .8 + r() * .5;
+    b.beginPath(); b.ellipse(x, y - 70 * g.S * sc, 26 * g.S * sc, 32 * g.S * sc, 0, 0, 7); b.fill();
+    b.beginPath(); b.roundRect(x - 55 * g.S * sc, y - 35 * g.S * sc, 110 * g.S * sc, 300 * g.S, 40 * g.S * sc); b.fill();
+  }
+  b.restore();
+  // neon sign on the wall
+  b.save(); b.font = `italic 800 ${44 * g.S}px "Trebuchet MS", sans-serif`; b.textAlign = 'center';
+  b.shadowColor = '#ff2d6f'; b.shadowBlur = 30 * g.S; b.fillStyle = '#ffd0df';
+  b.fillText('GRIP CLASH', g.cx, H * 0.15); b.shadowBlur = 12 * g.S; b.fillText('GRIP CLASH', g.cx, H * 0.15); b.restore();
+
+  // table: top surface (perspective) + front edge, wood grain
+  const tw = 470 * g.S, depth = 70 * g.S, top = g.tableY - depth * .35;
+  b.save();
+  b.beginPath(); b.moveTo(g.cx - tw * .88, top); b.lineTo(g.cx + tw * .88, top);
+  b.lineTo(g.cx + tw, top + depth); b.lineTo(g.cx - tw, top + depth); b.closePath(); b.clip();
+  const wood = b.createLinearGradient(0, top, 0, top + depth);
+  wood.addColorStop(0, '#3d2414'); wood.addColorStop(1, '#5a3620');
+  b.fillStyle = wood; b.fillRect(g.cx - tw, top, tw * 2, depth);
+  for (let i = 0; i < 60; i++) {
+    const y = top + r() * depth; b.strokeStyle = `rgba(${r() < .5 ? '20,10,5' : '120,80,50'},${.12 + r() * .15})`;
+    b.lineWidth = .5 + r() * 1.5; b.beginPath(); b.moveTo(g.cx - tw, y);
+    b.bezierCurveTo(g.cx - tw / 3, y + (r() - .5) * 8, g.cx + tw / 3, y + (r() - .5) * 8, g.cx + tw, y + (r() - .5) * 4); b.stroke();
+  }
+  b.restore();
+  const edge = b.createLinearGradient(0, top + depth, 0, top + depth + 34 * g.S);
+  edge.addColorStop(0, '#4a2c18'); edge.addColorStop(1, '#1e120a');
+  b.fillStyle = edge; b.fillRect(g.cx - tw, top + depth, tw * 2, 34 * g.S);
+  b.fillStyle = '#0e0805'; b.fillRect(g.cx - tw * .9, top + depth + 34 * g.S, tw * 1.8, H);
+  // leather elbow pads
+  [-1, 1].forEach(d => {
+    const x = g.cx + d * g.elbowDX, y = g.tableY + 4 * g.S;
+    const pad = b.createRadialGradient(x - 10 * g.S, y - 6 * g.S, 2, x, y, 60 * g.S);
+    pad.addColorStop(0, '#8a2a2a'); pad.addColorStop(1, '#3a0e0e');
+    b.fillStyle = pad; b.beginPath(); b.ellipse(x, y, 62 * g.S, 18 * g.S, 0, 0, 7); b.fill();
+  });
+  // touch pads (where the loser's hand lands)
+  [-1, 1].forEach(d => {
+    const x = g.cx + d * 250 * g.S, y = g.tableY - 6 * g.S;
+    b.fillStyle = d < 0 ? 'rgba(163,38,60,.55)' : 'rgba(28,127,147,.55)';
+    b.beginPath(); b.ellipse(x, y, 48 * g.S, 11 * g.S, 0, 0, 7); b.fill();
+  });
+  bgKey = W + 'x' + H;
 }
 
 function drawBackground(t) {
+  if (!bg || bgKey !== W + 'x' + H) buildBackground();
+  ctx.drawImage(bg, 0, 0, W, H);
   const g = geom();
-  const grd = ctx.createRadialGradient(g.cx, H * .35, 20, g.cx, H * .35, Math.max(W, H) * .8);
-  grd.addColorStop(0, '#3b1f7a'); grd.addColorStop(.5, '#1d1240'); grd.addColorStop(1, '#0b0718');
-  ctx.fillStyle = grd; ctx.fillRect(0, 0, W, H);
+  // warm hanging lamp light pool (slight flicker)
+  const fl = .92 + Math.sin(t / 90) * .02 + Math.sin(t / 37) * .015;
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
+  const pool = ctx.createRadialGradient(g.cx, g.tableY - 160 * g.S, 10, g.cx, g.tableY - 80 * g.S, 520 * g.S);
+  pool.addColorStop(0, `rgba(255,200,140,${.32 * fl})`); pool.addColorStop(.5, `rgba(255,170,100,${.1 * fl})`); pool.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = pool; ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+  // lamp shade
+  const ly = H * 0.2;
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(g.cx, 0); ctx.lineTo(g.cx, ly); ctx.stroke();
+  const shadeG = ctx.createLinearGradient(g.cx - 60 * g.S, 0, g.cx + 60 * g.S, 0);
+  shadeG.addColorStop(0, '#0d0d0d'); shadeG.addColorStop(.4, '#3a3a3a'); shadeG.addColorStop(1, '#0d0d0d');
+  ctx.fillStyle = shadeG; ctx.beginPath(); ctx.moveTo(g.cx - 18 * g.S, ly); ctx.lineTo(g.cx + 18 * g.S, ly);
+  ctx.lineTo(g.cx + 62 * g.S, ly + 40 * g.S); ctx.lineTo(g.cx - 62 * g.S, ly + 40 * g.S); ctx.fill();
+  ctx.fillStyle = `rgba(255,230,180,${fl})`; ctx.beginPath(); ctx.ellipse(g.cx, ly + 40 * g.S, 60 * g.S, 7 * g.S, 0, 0, 7); ctx.fill();
+}
+function drawVignette() {
+  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .3, W / 2, H / 2, Math.max(W, H) * .75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.7)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+}
 
-  // spotlight beams
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+// ---- limbs ----
+// cylinder-shaded tapered limb from p0 (radius r0) to p1 (radius r1); bulge = extra radius on the upper side
+function limbPath(p0, p1, r0, r1, bulge = 0) {
+  const dx = p1.x - p0.x, dy = p1.y - p0.y, L = Math.hypot(dx, dy) || 1;
+  const ax = dx / L, ay = dy / L, nx = -ay, ny = ax;
+  const N = 18, pts = [];
+  for (let i = 0; i <= N; i++) {            // side +n, from p0 to p1
+    const t = i / N, r = r0 + (r1 - r0) * t;
+    const bl = t < .65 ? bulge * Math.sin(Math.PI * t / .65) : 0;
+    pts.push([p0.x + dx * t + nx * (r + bl), p0.y + dy * t + ny * (r + bl)]);
+  }
+  for (let j = 1; j < 10; j++) {             // rounded end at p1
+    const f = Math.PI * j / 10, c = Math.cos(f), sn = Math.sin(f);
+    pts.push([p1.x + (nx * c + ax * sn) * r1, p1.y + (ny * c + ay * sn) * r1]);
+  }
+  for (let i = N; i >= 0; i--) {            // side -n, back to p0
+    const t = i / N, r = r0 + (r1 - r0) * t;
+    pts.push([p0.x + dx * t - nx * r, p0.y + dy * t - ny * r]);
+  }
+  for (let j = 1; j < 10; j++) {             // rounded end at p0
+    const f = Math.PI * j / 10, c = Math.cos(f), sn = Math.sin(f);
+    pts.push([p0.x + (-nx * c - ax * sn) * r0, p0.y + (-ny * c - ay * sn) * r0]);
+  }
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  return { ax, ay, nx, ny, L };
+}
+function cylFill(p0, p1, r, base, info, light = .5) {
+  // gradient across the limb; the side facing up gets the lamp light
+  const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
+  let nx = info.nx, ny = info.ny; if (ny > 0) { nx = -nx; ny = -ny; }
+  const gr = ctx.createLinearGradient(mx + nx * r, my + ny * r, mx - nx * r, my - ny * r);
+  gr.addColorStop(0, shade(base, -.25)); gr.addColorStop(.18, shade(base, .18 * light * 2));
+  gr.addColorStop(.42, shade(base, .05)); gr.addColorStop(.8, shade(base, -.28)); gr.addColorStop(1, shade(base, -.5));
+  ctx.fillStyle = gr; ctx.fill();
+  ctx.strokeStyle = shade(base, -.6, .35); ctx.lineWidth = 1.2; ctx.stroke();
+}
+const HAIR = { me: makeHair(11), op: makeHair(29) };
+function makeHair(seed) { const r = rng(seed); return Array.from({ length: 90 }, () => [r(), r() * 2 - 1, r() * .6 - .3, .5 + r()]); }
+
+function drawForearm(e, w, r0, r1, skin, strain, hair, t) {
+  const bulge = (6 + strain * 9) * geom().S;
+  const info = limbPath(e, w, r0, r1, bulge);
+  cylFill(e, w, r0, skin, info);
+  ctx.save(); ctx.clip();
+  // hair
+  ctx.strokeStyle = shade(skin, -.65, .35); ctx.lineWidth = .7;
+  for (const [tt, off, a, len] of hair) {
+    if (tt < .08 || tt > .88) continue;
+    const r = r0 + (r1 - r0) * tt, x = e.x + (w.x - e.x) * tt + info.nx * off * r * .85, y = e.y + (w.y - e.y) * tt + info.ny * off * r * .85;
+    const l = len * 5 * geom().S, ca = Math.cos(a), sa = Math.sin(a);
+    const hx = info.ax * ca - info.ay * sa, hy = info.ax * sa + info.ay * ca;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + hx * l, y + hy * l); ctx.stroke();
+  }
+  // veins & tendons when straining
+  if (strain > .15) {
+    const S = geom().S, k = Math.min(1, strain);
+    for (const [o, wob] of [[.35, 6], [-.15, -5]]) {
+      ctx.beginPath();
+      const p = tt => ({ x: e.x + (w.x - e.x) * tt + info.nx * o * r0, y: e.y + (w.y - e.y) * tt + info.ny * o * r0 });
+      const a0 = p(.18), a1 = p(.45), a2 = p(.7), a3 = p(.95);
+      ctx.moveTo(a0.x, a0.y);
+      ctx.bezierCurveTo(a1.x + info.nx * wob * S, a1.y + info.ny * wob * S, a2.x - info.nx * wob * S, a2.y - info.ny * wob * S, a3.x, a3.y);
+      ctx.strokeStyle = `rgba(70,80,110,${.22 * k})`; ctx.lineWidth = 4.5 * S; ctx.stroke();
+      ctx.strokeStyle = `rgba(255,225,200,${.07 * k})`; ctx.lineWidth = 1.5 * S; ctx.stroke();
+    }
+  }
+  // elbow ambient occlusion
+  const ao = ctx.createRadialGradient(e.x, e.y + r0 * .6, 1, e.x, e.y + r0 * .6, r0 * 1.4);
+  ao.addColorStop(0, 'rgba(40,15,5,.45)'); ao.addColorStop(1, 'rgba(40,15,5,0)');
+  ctx.fillStyle = ao; ctx.fillRect(e.x - r0 * 2, e.y - r0 * 2, r0 * 4, r0 * 4);
+  ctx.restore();
+}
+
+function drawUpperArm(side, e, skin, shirt, strain) {
+  const g = geom(), S = g.S;
+  const sh = { x: g.cx + side * 360 * S, y: g.tableY + 250 * S };
+  const r0 = (50 + strain * 6) * S;
+  let info = limbPath(sh, e, r0 + 8 * S, 44 * S, 4 * S);
+  cylFill(sh, e, r0, skin, info, .35);
+  // T-shirt sleeve with folds
+  const sl = { x: sh.x + (e.x - sh.x) * .55, y: sh.y + (e.y - sh.y) * .55 };
+  info = limbPath({ x: sh.x + side * 30 * S, y: sh.y + 40 * S }, sl, 80 * S, 64 * S);
+  cylFill(sh, sl, 70 * S, shirt, info, .3);
+  ctx.save(); ctx.clip(); ctx.strokeStyle = shade(shirt, -.5, .4); ctx.lineWidth = 3 * S;
   for (let i = 0; i < 3; i++) {
-    const x = W * (.2 + i * .3) + Math.sin(t / 1400 + i) * 60;
-    const b = ctx.createLinearGradient(x, 0, g.cx, g.tableY);
-    b.addColorStop(0, i === 1 ? '#ffd23f22' : i ? '#ff3d7f18' : '#00e5ff18'); b.addColorStop(1, '#0000');
-    ctx.fillStyle = b; ctx.beginPath(); ctx.moveTo(x - 30, 0); ctx.lineTo(x + 30, 0);
-    ctx.lineTo(g.cx + 260 * g.S, g.tableY); ctx.lineTo(g.cx - 260 * g.S, g.tableY); ctx.fill();
+    const t = .55 + i * .14, x = sh.x + (sl.x - sh.x) * t, y = sh.y + (sl.y - sh.y) * t;
+    ctx.beginPath(); ctx.moveTo(x + info.nx * 60 * S, y + info.ny * 60 * S);
+    ctx.quadraticCurveTo(x + info.ax * 14 * S, y + info.ay * 14 * S, x - info.nx * 40 * S, y - info.ny * 40 * S); ctx.stroke();
   }
   ctx.restore();
-
-  // crowd silhouettes
-  ctx.fillStyle = '#08051288';
-  for (let i = 0; i < 26; i++) {
-    const x = (i / 25) * W, bob = Math.sin(t / 300 + i * 1.7) * (phase === 'fight' ? 6 : 2);
-    const y = g.tableY - 40 * g.S + (i % 3) * 14 + bob;
-    ctx.beginPath(); ctx.arc(x, y - 40 * g.S, 22 * g.S, 0, 7); ctx.fill();
-    ctx.fillRect(x - 32 * g.S, y - 20 * g.S, 64 * g.S, 200 * g.S);
-  }
-
-  // neon sign
-  ctx.save(); ctx.font = `italic 900 ${46 * g.S}px Trebuchet MS, sans-serif`; ctx.textAlign = 'center';
-  ctx.shadowColor = '#ff3d7f'; ctx.shadowBlur = 25 + Math.sin(t / 120) * 6; ctx.fillStyle = '#ffb3cf';
-  ctx.fillText('GRIP CLASH', g.cx, H * 0.18); ctx.restore();
 }
 
-function drawTable() {
-  const g = geom();
-  const w = 420 * g.S;
-  ctx.fillStyle = '#5b3a1f';
-  ctx.beginPath(); ctx.moveTo(g.cx - w, g.tableY); ctx.lineTo(g.cx + w, g.tableY);
-  ctx.lineTo(g.cx + w * 1.15, g.tableY + 70 * g.S); ctx.lineTo(g.cx - w * 1.15, g.tableY + 70 * g.S); ctx.fill();
-  ctx.fillStyle = '#3a2412'; ctx.fillRect(g.cx - w * 1.15, g.tableY + 70 * g.S, w * 2.3, 24 * g.S);
-  ctx.fillStyle = '#2a1a0d'; ctx.fillRect(g.cx - 40 * g.S, g.tableY + 94 * g.S, 80 * g.S, H);
-  // pads
-  ctx.fillStyle = '#c0283f';
-  [-1, 1].forEach(d => { ctx.beginPath(); ctx.ellipse(g.cx + d * g.elbowDX, g.tableY + 14 * g.S, 48 * g.S, 14 * g.S, 0, 0, 7); ctx.fill(); });
-  // win zones
-  [-1, 1].forEach(d => {
-    ctx.fillStyle = d < 0 ? '#ff3d7f55' : '#00e5ff55';
-    ctx.beginPath(); ctx.ellipse(g.cx + d * 230 * g.S, g.tableY - 4 * g.S, 50 * g.S, 10 * g.S, 0, 0, 7); ctx.fill();
-  });
+// ---- the clasped hands (local coords, ~1 unit = 1px at S=1/1.25) ----
+function cap(x0, y0, x1, y1, r0, r1, base, light) {
+  const info = limbPath({ x: x0, y: y0 }, { x: x1, y: y1 }, r0, r1);
+  cylFill({ x: x0, y: y0 }, { x: x1, y: y1 }, Math.max(r0, r1), base, info, light);
+  return info;
 }
-
-function limb(x1, y1, x2, y2, w, fill, stroke) {
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = stroke; ctx.lineWidth = w + 6; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  ctx.strokeStyle = fill; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-}
-
-function drawArm(dir, h, skin, sleeve, strain, t) {
-  const g = geom();
-  const ex = g.cx + dir * g.elbowDX, ey = g.tableY + 6 * g.S;
-  const sx = g.cx + dir * (g.elbowDX + 230 * g.S), sy = g.tableY - 120 * g.S;
-  const jitter = strain * Math.sin(t / 25 + dir) * 2;
-  // upper arm (bulges with strain)
-  limb(sx, sy, ex, ey, (78 + strain * 10) * g.S, skin, '#1a0f0a');
-  // sleeve
-  limb(sx + dir * 40 * g.S, sy - 30 * g.S, sx, sy, 110 * g.S, sleeve, '#1a0f0a');
-  // forearm
-  limb(ex, ey, h.x + jitter, h.y, (58 + strain * 6) * g.S, skin, '#1a0f0a');
-  // vein when straining
-  if (strain > .5) {
-    ctx.strokeStyle = '#00000033'; ctx.lineWidth = 3 * g.S; ctx.beginPath();
-    const mx = (ex + h.x) / 2, my = (ey + h.y) / 2;
-    ctx.moveTo(ex, ey - 10 * g.S); ctx.quadraticCurveTo(mx + 10 * g.S, my, h.x, h.y + 20 * g.S); ctx.stroke();
-  }
-  // wristband
-  const k = .78, wx = ex + (h.x - ex) * k, wy = ey + (h.y - ey) * k;
-  ctx.save(); ctx.translate(wx, wy); ctx.rotate(Math.atan2(h.y - ey, h.x - ex) + Math.PI / 2);
-  ctx.fillStyle = sleeve; ctx.strokeStyle = '#1a0f0a'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.roundRect(-36 * g.S, -9 * g.S, 72 * g.S, 18 * g.S, 6 * g.S); ctx.fill(); ctx.stroke(); ctx.restore();
-}
-
-function drawFists(h, skinL, skinR) {
-  const g = geom();
-  ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(h.ang);
-  ctx.strokeStyle = '#1a0f0a'; ctx.lineWidth = 3;
-  ctx.fillStyle = skinR; ctx.beginPath(); ctx.ellipse(10 * g.S, 0, 42 * g.S, 38 * g.S, 0, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = skinL; ctx.beginPath(); ctx.ellipse(-10 * g.S, 4 * g.S, 40 * g.S, 36 * g.S, 0, 0, 7); ctx.fill(); ctx.stroke();
-  // knuckles
-  ctx.strokeStyle = '#00000044';
-  for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.arc(-14 * g.S, i * 14 * g.S, 10 * g.S, -1.2, 1.2); ctx.stroke(); }
+function nail(x, y, rot, s) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  const n = ctx.createLinearGradient(0, -6 * s, 0, 6 * s);
+  n.addColorStop(0, '#f8dcd0'); n.addColorStop(1, '#d49b88');
+  ctx.fillStyle = n; ctx.beginPath(); ctx.ellipse(0, 0, 8.5 * s, 6.5 * s, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,60,45,.45)'; ctx.lineWidth = .8; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(-2 * s, -2.5 * s, 4 * s, 1.5 * s, 0, 0, 7); ctx.fill();
   ctx.restore();
+}
+function crease(x, y, h) {
+  ctx.strokeStyle = 'rgba(110,55,35,.28)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x - 2, y - h); ctx.quadraticCurveTo(x + 2, y, x - 2, y + h); ctx.stroke();
+}
+function blob(points, base, lx, ly, rad) {
+  ctx.beginPath(); ctx.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i], q = points[(i + 1) % points.length];
+    ctx.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+  }
+  ctx.closePath();
+  const gr = ctx.createRadialGradient(lx, ly, 4, lx, ly, rad);
+  gr.addColorStop(0, shade(base, .2)); gr.addColorStop(.55, base); gr.addColorStop(1, shade(base, -.45));
+  ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = shade(base, -.6, .35); ctx.lineWidth = 1.2; ctx.stroke();
+}
+const WRIST_ME = [-58, 78], WRIST_OP = [58, 70];
+function toWorld(h, k, p) {
+  const c = Math.cos(h.ang * .75), s = Math.sin(h.ang * .75);
+  return { x: h.x + (p[0] * c - p[1] * s) * k, y: h.y + (p[0] * s + p[1] * c) * k };
+}
+function drawClasp(h, k, strainMe, strainOp, t) {
+  ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(h.ang * .75); ctx.scale(k, k);
+  const jm = Math.sin(t / 23) * strainMe * .8, jo = Math.sin(t / 19 + 1) * strainOp * .8;
+  // opponent hand mass (back of fist, knuckles on top)
+  blob([[30, 86], [80, 72], [84, 10], [64, -46], [30, -66], [-8, -70], [-34, -58], [-20, 20], [10, 80]], SKIN_OP, 40, -30, 110);
+  // opponent knuckles row
+  for (let i = 0; i < 4; i++) {
+    const x = -22 + i * 22 + jo, y = -62 + i * 5;
+    const kn = ctx.createRadialGradient(x - 3, y - 4, 1, x, y, 13);
+    kn.addColorStop(0, shade(SKIN_OP, .25)); kn.addColorStop(1, shade(SKIN_OP, 0, 0));
+    ctx.fillStyle = kn; ctx.beginPath(); ctx.ellipse(x, y, 12, 9, .2, 0, 7); ctx.fill();
+    if (i) { ctx.strokeStyle = 'rgba(80,40,20,.35)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x - 11, y - 4); ctx.lineTo(x - 13, y + 14); ctx.stroke(); }
+  }
+  // my hand back (left)
+  blob([[-40, 96], [-88, 70], [-92, 0], [-74, -52], [-40, -64], [-22, -40], [-20, 40], [-26, 92]], SKIN_ME, -70, -30, 120);
+  // tendons on back of my hand
+  ctx.strokeStyle = shade(SKIN_ME, -.4, .25); ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-62 + i * 6, 70); ctx.quadraticCurveTo(-56 + i * 8, 10, -40 + i * 2, -36 + i * 22); ctx.stroke(); }
+  // my four fingers wrapped across the front (pinky first so upper fingers overlap)
+  const F = [[36, 34, 11.5], [46, 10, 13], [52, -15, 13.5], [48, -40, 13]];
+  for (const [tip, y, r] of F) {
+    cap(-36, y + 3 + jm, tip, y + jm, r + 1, r - 1, SKIN_ME, .6);
+    nail(tip - 4, y - 1 + jm, 0.05, r / 13);
+    crease(tip - 26, y + jm, r * .7); crease(-6, y + 1 + jm, r * .75);
+    // knuckle highlight
+    ctx.fillStyle = shade(SKIN_ME, .3, .35); ctx.beginPath(); ctx.ellipse(-30, y - r * .4 + jm, 7, 4, 0, 0, 7); ctx.fill();
+  }
+  // opponent fingers curling over the back of my hand
+  cap(-30, -62, -70, -44, 12, 11, SKIN_OP, .5); cap(-70, -44, -84, -16, 11, 10, SKIN_OP, .5); nail(-83, -18, 1.6, .8);
+  cap(-26, -44, -66, -24, 11.5, 10.5, SKIN_OP, .45); cap(-66, -24, -78, 4, 10.5, 9.5, SKIN_OP, .45); nail(-77, 2, 1.6, .75);
+  // opponent thumb over my index finger
+  cap(46, -52, -20, -66 + jo, 15, 12.5, SKIN_OP, .7);
+  nail(-14, -67 + jo, Math.PI + .2, .95);
+  crease(14, -59 + jo, 9);
+  ctx.restore();
+}
+
+function drawArms(t, strainMe, strainOp) {
+  const g = geom(), S = g.S, h = hands(), k = 0.92 * S;
+  const shiftX = (h.x - g.cx) * .3;
+  const eMe = { x: g.cx - g.elbowDX + shiftX, y: g.tableY };
+  const eOp = { x: g.cx + g.elbowDX + shiftX, y: g.tableY };
+  const wMe = toWorld(h, k, WRIST_ME), wOp = toWorld(h, k, WRIST_OP);
+  // soft contact shadow of the clasp on the table
+  ctx.save(); ctx.filter = `blur(${12 * S}px)`;
+  const hgt = Math.max(0, g.tableY - h.y) / g.R;
+  ctx.fillStyle = `rgba(0,0,0,${.55 - hgt * .3})`;
+  ctx.beginPath(); ctx.ellipse(h.x, g.tableY - 4 * S, (70 + hgt * 40) * S, 14 * S, 0, 0, 7); ctx.fill();
+  ctx.restore();
+  drawUpperArm(1, eOp, SKIN_OP, SHIRT_OP, strainOp);
+  drawUpperArm(-1, eMe, SKIN_ME, SHIRT_ME, strainMe);
+  drawForearm(eOp, wOp, 50 * S, 33 * S, SKIN_OP, strainOp, HAIR.op, t);
+  drawForearm(eMe, wMe, 48 * S, 31 * S, SKIN_ME, strainMe, HAIR.me, t);
+  drawClasp(h, k, strainMe, strainOp, t);
 }
 
 let last = performance.now();
@@ -406,30 +602,24 @@ function frame(t) {
   ctx.save();
   if (shake > .5) { ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake); shake *= .88; }
   drawBackground(t);
-  drawTable();
 
   if (phase !== 'menu' && phase !== 'lobby') {
     const h = hands();
     const me = players[you] || { f: 0 }, op = players[1 - you] || { f: 0 };
-    drawArm(1, h, '#c98a5b', '#ff3d7f', Math.min(1, op.f / 30), t);  // opponent (right)
-    drawArm(-1, h, '#f1c7a0', '#00e5ff', Math.min(1, me.f / 30 + myPunch * .3), t); // me (left)
-    drawFists(h, '#f1c7a0', '#c98a5b');
+    drawArms(t, Math.min(1, me.f / 30 + myPunch * .3), Math.min(1, op.f / 30));
 
     // tension meter
     const g = geom(), bw = 360 * g.S, by = g.tableY + 120 * g.S;
     ctx.fillStyle = '#0008'; ctx.fillRect(g.cx - bw / 2 - 4, by - 4, bw + 8, 22);
     const lg = ctx.createLinearGradient(g.cx - bw / 2, 0, g.cx + bw / 2, 0);
-    lg.addColorStop(0, '#ff3d7f'); lg.addColorStop(.5, '#555'); lg.addColorStop(1, '#00e5ff');
+    lg.addColorStop(0, '#a3263c'); lg.addColorStop(.5, '#444'); lg.addColorStop(1, '#1c9bb3');
     ctx.fillStyle = lg; ctx.fillRect(g.cx - bw / 2, by, bw, 14);
     const mx = g.cx - viewPos * bw / 2;
     ctx.fillStyle = '#fff'; ctx.fillRect(mx - 4, by - 6, 8, 26);
   } else {
     // idle demo arms in menu
     viewPos = Math.sin(t / 900) * .25;
-    const h = hands();
-    drawArm(1, h, '#c98a5b', '#ff3d7f', .3, t);
-    drawArm(-1, h, '#f1c7a0', '#00e5ff', .3, t);
-    drawFists(h, '#f1c7a0', '#c98a5b');
+    drawArms(t, .35 + Math.sin(t / 700) * .2, .35 - Math.sin(t / 700) * .2);
   }
 
   // sparks
@@ -440,6 +630,7 @@ function frame(t) {
     ctx.fillRect(s.x, s.y, 5, 5);
   }
   ctx.globalAlpha = 1;
+  drawVignette();
   if (flash > .05) { ctx.fillStyle = `rgba(255,255,255,${flash * .25})`; ctx.fillRect(0, 0, W, H); }
   ctx.restore();
   requestAnimationFrame(frame);
