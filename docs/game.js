@@ -600,64 +600,44 @@ function drawArms(t, strainMe, strainOp) {
   drawClasp(h, k, strainMe, strainOp, t);
 }
 
-// ---- photo-real scene (free-license Pexels photos, arms cut out from the background) ----
-const PHOTO = { arms: new Image(), bar: new Image(), ready: 0 };
-PHOTO.arms.onload = PHOTO.bar.onload = () => { PHOTO.ready++; };
-PHOTO.arms.src = 'assets/arms.png?v=1797620223'; PHOTO.bar.src = 'assets/bar.jpg?v=1797620223';
+// ---- photo scene: side view at a picnic table. The forearms + clasp are a cut-out layer;
+// the scene behind them was filled in, so the arms can lean while the elbows stay planted.
+const PHOTO = { scene: new Image(), arms: new Image(), ready: 0 };
+PHOTO.scene.onload = PHOTO.arms.onload = () => { PHOTO.ready++; };
+PHOTO.scene.src = 'assets/scene.jpg?v=1797620766'; PHOTO.arms.src = 'assets/forearms.png?v=1797620766';
 const photoMode = () => PHOTO.ready >= 2;
-const ARMS_CLASP = [0.5, 0.16];   // where the fists are in the arms image (fraction of w/h)
+const IMG_W = 1152, IMG_H = 864;          // scene size
+const ARMS_AT = [382, 317];               // where the cut-out sits in the scene
+const ELBOW_Y = 632;                      // elbows on the table: this line never moves
+const CLASP = [570, 372];                 // the fists
 
 function photoGeom() {
-  const hs = Math.min(H * 0.8, W * 0.62), ws = hs * PHOTO.arms.width / PHOTO.arms.height;
-  const pivot = { x: W / 2, y: H + hs * 0.26 };          // elbows are below the screen
-  const ang = -viewPos * 0.45;
-  return { hs, ws, pivot, ang };
+  const sc = Math.max(W / IMG_W, H / IMG_H);
+  const ox = (W - IMG_W * sc) / 2, oy = Math.min(0, (H - IMG_H * sc) * .35);
+  // I'm on the left: when I win (viewPos -> -1) the fists go right, down onto the opponent's side
+  const k = -viewPos * 0.62, s = 1 - Math.abs(k) * .42;
+  return { sc, ox, oy, k, s };
 }
-function photoClasp() {
+function sceneToScreen(g, x, y) {
+  const xs = x - g.k * (y - ELBOW_Y), ys = ELBOW_Y + (y - ELBOW_Y) * g.s;
+  return { x: g.ox + xs * g.sc, y: g.oy + ys * g.sc };
+}
+function photoClasp() { const g = photoGeom(); return { ...sceneToScreen(g, CLASP[0], CLASP[1]), ang: 0 }; }
+function drawPhotoBackground() {
   const g = photoGeom();
-  const lx = (ARMS_CLASP[0] - .5) * g.ws, ly = -g.hs * 1.18 + ARMS_CLASP[1] * g.hs;
-  const c = Math.cos(g.ang), sn = Math.sin(g.ang);
-  return { x: g.pivot.x + lx * c - ly * sn, y: g.pivot.y + lx * sn + ly * c, ang: g.ang };
-}
-function drawPhotoBackground(t) {
-  const b = PHOTO.bar, sc = Math.max(W / b.width, H / b.height);
-  const bw = b.width * sc, bh = b.height * sc;
-  // slow drift for a little life; it's a photo, so keep it subtle
-  const dx = Math.sin(t / 6000) * 8;
-  ctx.drawImage(b, (W - bw) / 2 + dx, (H - bh) / 2, bw, bh);
-  ctx.fillStyle = 'rgba(10,6,4,.35)'; ctx.fillRect(0, 0, W, H);
-  // warm light from above onto the arms
-  const g = ctx.createRadialGradient(W / 2, H * .25, 10, W / 2, H * .4, Math.max(W, H) * .6);
-  g.addColorStop(0, 'rgba(255,190,120,.18)'); g.addColorStop(1, 'rgba(255,190,120,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  // neon sign
-  const S = Math.min(W / 900, H / 650);
-  ctx.save(); ctx.font = `italic 800 ${40 * S}px "Trebuchet MS", sans-serif`; ctx.textAlign = 'center';
-  ctx.shadowColor = '#ff2d6f'; ctx.shadowBlur = 28 * S; ctx.fillStyle = '#ffd0df';
-  const fl = .9 + Math.sin(t / 70) * .05;
-  ctx.globalAlpha = fl; ctx.fillText('GRIP CLASH', W / 2, H * .11); ctx.restore();
+  ctx.drawImage(PHOTO.scene, g.ox, g.oy, IMG_W * g.sc, IMG_H * g.sc);
 }
 function drawPhotoArms(t, strainMe, strainOp) {
   const g = photoGeom();
   const strain = Math.max(strainMe, strainOp);
-  const jx = Math.sin(t / 21) * strain * 2.2, jy = Math.cos(t / 17) * strain * 1.5;
-  // soft shadow behind the arms
+  const jx = Math.sin(t / 21) * strain * 1.6, jy = Math.cos(t / 17) * strain * 1.0;
   ctx.save();
-  ctx.translate(g.pivot.x + jx, g.pivot.y + jy); ctx.rotate(g.ang);
-  ctx.filter = `blur(${Math.round(18 * g.hs / 700)}px) brightness(0)`; ctx.globalAlpha = .45;
-  ctx.drawImage(PHOTO.arms, -g.ws / 2 + 14, -g.hs * 1.18 + 20, g.ws, g.hs);
-  ctx.filter = 'none'; ctx.globalAlpha = 1;
-  // the arms; flush a little red into the skin as they strain
-  ctx.filter = `saturate(${1 + strain * .25}) contrast(${1.04 + strain * .06})`;
-  ctx.drawImage(PHOTO.arms, -g.ws / 2, -g.hs * 1.18, g.ws, g.hs);
+  ctx.translate(g.ox + jx, g.oy + jy); ctx.scale(g.sc, g.sc);
+  // shear around the elbow line: x' = x - k(y - ELBOW_Y), y' = ELBOW_Y + s(y - ELBOW_Y)
+  ctx.transform(1, 0, -g.k, g.s, g.k * ELBOW_Y, (1 - g.s) * ELBOW_Y);
+  ctx.filter = `saturate(${1 + strain * .2}) contrast(${1.03 + strain * .05})`;
+  ctx.drawImage(PHOTO.arms, ARMS_AT[0], ARMS_AT[1]);
   ctx.restore();
-  // near edge of the table, out of focus: hides where the photo of the arms ends
-  const fg = ctx.createLinearGradient(0, H * .7, 0, H * .86);
-  fg.addColorStop(0, 'rgba(14,8,5,0)'); fg.addColorStop(.55, 'rgba(14,8,5,.88)'); fg.addColorStop(1, 'rgba(8,5,3,1)');
-  ctx.fillStyle = fg; ctx.fillRect(0, H * .7, W, H * .3);
-  const sheen = ctx.createLinearGradient(0, H * .8, 0, H * .84);
-  sheen.addColorStop(0, 'rgba(255,190,130,0)'); sheen.addColorStop(.5, 'rgba(255,190,130,.10)'); sheen.addColorStop(1, 'rgba(255,190,130,0)');
-  ctx.fillStyle = sheen; ctx.fillRect(0, H * .8, W, H * .04);
 }
 
 let last = performance.now();
@@ -670,7 +650,7 @@ function frame(t) {
 
   ctx.save();
   if (shake > .5) { ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake); shake *= .88; }
-  if (photoMode()) drawPhotoBackground(t); else drawBackground(t);
+  if (photoMode()) drawPhotoBackground(); else drawBackground(t);
 
   if (phase !== 'menu' && phase !== 'lobby') {
     const h = hands();

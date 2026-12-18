@@ -14,7 +14,5 @@ Moves are sent through a free public relay (MQTT over secure WebSockets), so it 
 
 Local run (optional): `npm install && npm start` and open http://localhost:3000
 
-## Photo credits
-Free-license photos from Pexels (free to use and modify):
-- Arms: photo by Ave Calvar Martinez (pexels.com/photo/4092135), cut out from its background
-- Bar background: photo by Negative Space (pexels.com/photo/34650)
+## Images
+The arm-wrestling scene is an AI-generated image. The forearms and clasped hands were cut out as their own layer, and the scene behind them was filled in, so the arms can lean during a fight.
