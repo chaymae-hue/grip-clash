@@ -603,10 +603,12 @@ function drawArms(t, strainMe, strainOp) {
 // ---- photo scene: the original picture, never cut. The arms move by smoothly warping the photo
 // (WebGL): each forearm pivots from its planted elbow and the fists travel toward the loser.
 // The warp fades out gradually, so there is no edge or hole anywhere.
-const PHOTO = { scene: new Image(), ready: 0 };
-PHOTO.scene.onload = () => { PHOTO.ready = 1; };
-PHOTO.scene.src = 'assets/scene.jpg?v=1797622279';
-const photoMode = () => PHOTO.ready > 0;
+const PHOTO = { scene: new Image(), skin: new Image(), ready: 0 };
+PHOTO.scene.onload = () => { PHOTO.ready++; };
+PHOTO.skin.onload = () => { PHOTO.ready++; };
+PHOTO.skin.src = 'assets/skin.png?v=1797622599';
+PHOTO.scene.src = 'assets/scene.jpg?v=1797622599';
+const photoMode = () => PHOTO.ready > 1;
 const IMG_W = 1152, IMG_H = 864;
 const P0 = [570, 382];                    // the fists
 const E1 = [405, 632], E2 = [712, 606];   // elbows (left, right)
@@ -618,7 +620,7 @@ function photoGeom() {
 }
 function handShift(t, strain) {          // where the fists move to, in picture pixels
   const k = -viewPos;                     // > 0: I (left) am winning
-  return [44 * k + Math.sin(t / 23) * strain * 1.6, 22 * Math.abs(k) + Math.cos(t / 19) * strain * 1.2];
+  return [62 * k + Math.sin(t / 23) * strain * 2, 62 * Math.pow(Math.abs(k), 1.2) + Math.cos(t / 19) * strain * 1.5, 0.45 * k];
 }
 function photoClasp() {
   const g = photoGeom(), d = handShift(0, 0);
@@ -634,29 +636,43 @@ function initWarp() {
   const prog = gl.createProgram();
   gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}'));
   gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision highp float;
-varying vec2 v; uniform sampler2D tex; uniform vec2 D;
+varying vec2 v; uniform sampler2D tex, soft, skin; uniform vec2 D; uniform float A;
 const vec2 S = vec2(${IMG_W}.,${IMG_H}.), P = vec2(${P0}.), E1 = vec2(${E1}.), E2 = vec2(${E2}.);
 float arm(vec2 q, vec2 e){            // 1 along the forearm near the fist, 0 at the elbow and away from the arm
   vec2 a = P - e; float L = length(a); vec2 u = a / L;
   vec2 r = q - e; float t = dot(r, u) / L; float side = abs(r.x*u.y - r.y*u.x);
-  return smoothstep(0., 1., t) * (1. - smoothstep(1.05, 1.35, t)) * (1. - smoothstep(40., 125., side));
+  return smoothstep(0., 1., t) * (1. - smoothstep(1.05, 1.35, t)) * (1. - smoothstep(40., 190., side));
 }
 void main(){
   vec2 q = vec2(v.x, 1. - v.y) * S;
-  float w = max(max(arm(q, E1), arm(q, E2)), 1. - smoothstep(55., 150., length(q - P)));
-  gl_FragColor = texture2D(tex, (q - D * w) / S);
+  vec2 o = q - P; o.y *= o.y < 0. ? 1.3 : 1.;                   // reach less into the trees above
+  float w = max(max(arm(q, E1), arm(q, E2)), 1. - smoothstep(60., 210., length(o)));
+  w *= smoothstep(95., 165., length(q - vec2(349., 255.))) * smoothstep(95., 165., length(q - vec2(814., 245.)));   // faces stay still
+  float up = smoothstep(235., 315., q.y);                        // trees above the fists stay still
+  w *= up;
+  float a = -A * (1. - smoothstep(45., 110., length(q - P))) * up;   // the fists tilt toward the loser
+  vec2 r = q - D * w - P;
+  vec2 uv = (P + vec2(cos(a)*r.x - sin(a)*r.y, sin(a)*r.x + cos(a)*r.y)) / S;
+  // stretched background goes softly out of focus (depth of field); skin stays sharp
+  float bend = clamp((length(D) * w + abs(a) * 90.) / 45., 0., 1.) * (1. - texture2D(skin, uv).r);
+  gl_FragColor = mix(texture2D(tex, uv), texture2D(soft, uv), bend);
 }`));
   gl.linkProgram(prog); gl.useProgram(prog);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, PHOTO.scene);
+  const blurred = document.createElement('canvas'); blurred.width = IMG_W; blurred.height = IMG_H;
+  const bx = blurred.getContext('2d'); bx.filter = 'blur(16px)'; bx.drawImage(PHOTO.scene, 0, 0);
+  [['tex', PHOTO.scene], ['soft', blurred], ['skin', PHOTO.skin]].forEach(([name, img], i) => {
+    gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.uniform1i(gl.getUniformLocation(prog, name), i);
+  });
   gl.viewport(0, 0, IMG_W, IMG_H);
-  warp = { c, gl, D: gl.getUniformLocation(prog, 'D') };
+  warp = { c, gl, D: gl.getUniformLocation(prog, 'D'), A: gl.getUniformLocation(prog, 'A') };
 }
 
 let backdrop = null, backdropKey = '';
@@ -677,7 +693,7 @@ function drawPhotoArms(t, strainMe, strainOp) {
   let src = PHOTO.scene;
   if (warp) {
     const d = handShift(t, strain);
-    warp.gl.uniform2f(warp.D, d[0], d[1]);
+    warp.gl.uniform2f(warp.D, d[0], d[1]); warp.gl.uniform1f(warp.A, d[2]);
     warp.gl.drawArrays(warp.gl.TRIANGLE_STRIP, 0, 4);
     src = warp.c;
   }
