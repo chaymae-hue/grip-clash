@@ -19,19 +19,41 @@ const ARROW = { ArrowUp: '▲', ArrowDown: '▼', ArrowLeft: '◀', ArrowRight: 
 $('name').value = localStorage.getItem('gc-name') || '';
 
 // ---------- network ----------
-// Peer-to-peer: the room creator's browser hosts the match (see host.js).
-const PEER_PREFIX = 'gripclash-v1-';
-let peer = null, hostRoom = null, conn = null, guestConn = null, isHost = false;
+// The room creator's browser runs the match (see host.js). Messages travel
+// through a free public MQTT broker over secure WebSockets, so it works
+// between any two networks (no direct peer-to-peer link needed).
+const BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+const NS = 'gripclash/v2/';
+const sid = Math.random().toString(36).slice(2, 10);
+let mq = null, hostRoom = null, isHost = false, roomCode = '', guest = null, timers = [];
+let lastHostMsg = 0, lastStateSent = 0;
+
+function connectBroker(i = 0) {
+  return new Promise((resolve, reject) => {
+    const c = mqtt.connect(BROKERS[i], { connectTimeout: 6000, reconnectPeriod: 2000, clean: true });
+    let done = false;
+    c.on('connect', () => { if (!done) { done = true; resolve(c); } });
+    c.on('error', () => {});
+    setTimeout(() => {
+      if (done) return;
+      done = true; c.end(true);
+      if (i + 1 < BROKERS.length) connectBroker(i + 1).then(resolve, reject);
+      else reject(new Error('no broker'));
+    }, 7000);
+  });
+}
+function pub(topic, obj) { mq && mq.publish(NS + roomCode + topic, JSON.stringify(obj)); }
 
 function send(m) {
   if (isHost) hostRoom && hostRoom.fromHost(m);
-  else if (conn && conn.open) conn.send(m);
+  else pub('/h', { from: sid, m });
 }
 function teardown() {
+  timers.forEach(clearInterval); timers = [];
   if (hostRoom) hostRoom.close();
-  if (conn) conn.close();
-  if (peer) peer.destroy();
-  hostRoom = conn = guestConn = peer = null; isHost = false;
+  if (mq) { if (!isHost && roomCode) pub('/h', { from: sid, m: { t: 'bye' } });
+    if (isHost && guest) pub('/g/' + guest.sid, { t: 'error', msg: 'The host left the room' }); const c = mq; setTimeout(() => c.end(true), 200); }
+  mq = hostRoom = guest = null; isHost = false; roomCode = '';
 }
 function lostConnection(msg) {
   teardown();
@@ -42,48 +64,74 @@ function randCode() {
   const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from({ length: 4 }, () => c[Math.floor(Math.random() * c.length)]).join('');
 }
-function setBusy(b) { $('create').disabled = $('join').disabled = b; }
+function setBusy(b) {
+  $('create').disabled = $('join').disabled = b;
+  if (b) $('err').textContent = 'Connecting…';
+}
+addEventListener('pagehide', teardown);
 
-function createRoom(name, tries = 0) {
+async function createRoom(name) {
   teardown(); setBusy(true);
-  const code = randCode();
-  peer = new Peer(PEER_PREFIX + code);
-  peer.on('open', () => {
-    setBusy(false); isHost = true;
-    hostRoom = createHostRoom(code, name, m => handle(m));
+  try { mq = await connectBroker(); } catch { setBusy(false); $('err').textContent = 'Cannot reach the game relay. Check your internet.'; return; }
+  roomCode = randCode(); isHost = true;
+  const code = roomCode;
+  mq.subscribe(NS + code + '/h');
+  mq.on('message', (topic, payload) => {
+    let d; try { d = JSON.parse(payload); } catch { return; }
+    if (!d || !d.m || !hostRoom) return;
+    const toGuest = m => {
+      if (m.t === 'state') { const now = Date.now(); if (now - lastStateSent < 55) return; lastStateSent = now; }
+      pub('/g/' + d.from, m);
+    };
+    if (d.m.t === 'hello') {
+      if (guest && guest.sid !== d.from) return pub('/g/' + d.from, { t: 'error', msg: 'Room is full' });
+      if (guest) return; // duplicate hello
+      if (!hostRoom.addGuest(d.m.name, toGuest)) return pub('/g/' + d.from, { t: 'error', msg: 'Room is full' });
+      guest = { sid: d.from, seen: Date.now() };
+      return;
+    }
+    if (!guest || d.from !== guest.sid) return;
+    guest.seen = Date.now();
+    if (d.m.t === 'bye') { guest = null; hostRoom.guestLeft(); return; }
+    if (d.m.t !== 'ping') hostRoom.fromGuest(d.m);
   });
-  peer.on('connection', c => {
-    c.on('data', d => {
-      if (d && d.t === 'hello') {
-        if (guestConn || !hostRoom || !hostRoom.addGuest(d.name, m => c.open && c.send(m))) {
-          c.send({ t: 'error', msg: 'Room is full' }); setTimeout(() => c.close(), 300);
-        } else guestConn = c;
-      } else if (c === guestConn) hostRoom.fromGuest(d);
-    });
-    c.on('close', () => { if (c === guestConn) { guestConn = null; hostRoom && hostRoom.guestLeft(); } });
-  });
-  peer.on('error', e => {
-    if (e.type === 'unavailable-id' && tries < 5) return createRoom(name, tries + 1);
-    setBusy(false);
-    if (e.type !== 'peer-unavailable') lostConnection('Connection problem: ' + e.type);
-  });
-  peer.on('disconnected', () => peer && !peer.destroyed && peer.reconnect());
+  hostRoom = createHostRoom(code, name, m => handle(m));
+  setBusy(false); $('err').textContent = '';
+  timers.push(setInterval(() => {
+    if (!guest) return;
+    pub('/g/' + guest.sid, { t: 'ping' });
+    if (Date.now() - guest.seen > 8000) { guest = null; hostRoom.guestLeft(); }
+  }, 2000));
 }
 
-function joinRoom(code, name) {
+async function joinRoom(code, name) {
   teardown(); setBusy(true);
-  peer = new Peer();
-  peer.on('open', () => {
-    conn = peer.connect(PEER_PREFIX + code, { reliable: true });
-    const timeout = setTimeout(() => { if (!conn || !conn.open) { setBusy(false); lostConnection('Room not found'); } }, 9000);
-    conn.on('open', () => { clearTimeout(timeout); setBusy(false); conn.send({ t: 'hello', name }); });
-    conn.on('data', handle);
-    conn.on('close', () => lostConnection('Opponent left the room'));
+  try { mq = await connectBroker(); } catch { setBusy(false); $('err').textContent = 'Cannot reach the game relay. Check your internet.'; return; }
+  roomCode = code;
+  let joined = false;
+  mq.subscribe(NS + code + '/g/' + sid, () => {
+    mq.on('message', (topic, payload) => {
+      let m; try { m = JSON.parse(payload); } catch { return; }
+      lastHostMsg = Date.now();
+      if (m.t === 'joined') { joined = true; setBusy(false); $('err').textContent = ''; }
+      if (m.t === 'error') { setBusy(false); return lostConnection(m.msg); }
+      if (m.t !== 'ping') handle(m);
+    });
+    // say hello a few times in case the first message is lost
+    let tries = 0;
+    const hello = setInterval(() => {
+      if (joined) return clearInterval(hello);
+      if (++tries > 4) { clearInterval(hello); setBusy(false); return lostConnection(`Room ${code} not found. Check the code, and make sure the host still has the game open.`); }
+      pub('/h', { from: sid, m: { t: 'hello', name } });
+    }, 1500);
+    pub('/h', { from: sid, m: { t: 'hello', name } });
+    timers.push(hello);
   });
-  peer.on('error', e => {
-    setBusy(false);
-    lostConnection(e.type === 'peer-unavailable' ? 'Room not found' : 'Connection problem: ' + e.type);
-  });
+  timers.push(setInterval(() => {
+    if (!joined) return;
+    pub('/h', { from: sid, m: { t: 'ping' } });
+    if (Date.now() - lastHostMsg > 8000) lostConnection('Lost connection to the host');
+  }, 2000));
 }
 // "me" = left side on screen always. Map server index -> screen side.
 const side = i => (i === you ? 0 : 1);

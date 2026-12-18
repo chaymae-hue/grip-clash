@@ -9,6 +9,6 @@
 5. When an arrow appears, press that **arrow key** first to get a big surge. The wrong key stuns you.
 6. Mashing too fast drains your stamina. The first player to win 2 rounds wins the match.
 
-The game is peer-to-peer (PeerJS/WebRTC). The room creator's browser runs the match, so keep that tab open and in front.
+Moves are sent through a free public relay (MQTT over secure WebSockets), so it works between any two networks. The room creator's browser runs the match, so keep that tab open and in front.
 
 Local run (optional): `npm install && npm start` and open http://localhost:3000
