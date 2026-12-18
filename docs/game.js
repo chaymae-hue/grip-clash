@@ -600,47 +600,65 @@ function drawArms(t, strainMe, strainOp) {
   drawClasp(h, k, strainMe, strainOp, t);
 }
 
-// ---- photo scene: side view at a picnic table, built from one picture.
-// The arms are 3 solid pieces (left forearm, right forearm, clasped hands) that move like real arms:
-// elbows stay planted, the fists roll toward/away from the camera and sink toward the table,
-// and each forearm turns and foreshortens to follow. Nothing is bent or stretched sideways.
-const PHOTO = { scene: new Image(), clasp: new Image(), foreL: new Image(), foreR: new Image(), ready: 0 };
-for (const [k, f] of [['scene', 'scene.jpg'], ['clasp', 'clasp.png'], ['foreL', 'fore_l.png'], ['foreR', 'fore_r.png']]) {
-  PHOTO[k].onload = () => { PHOTO.ready++; };
-  PHOTO[k].src = `assets/${f}?v=1797621798`;
-}
-const photoMode = () => PHOTO.ready >= 4;
-const IMG_W = 1152, IMG_H = 864;     // scene size
-const ARMS_AT = [382, 317];          // where the arm pieces sit in the scene
-const P0 = [570, 382];               // the fists
+// ---- photo scene: the original picture, never cut. The arms move by smoothly warping the photo
+// (WebGL): each forearm pivots from its planted elbow and the fists travel toward the loser.
+// The warp fades out gradually, so there is no edge or hole anywhere.
+const PHOTO = { scene: new Image(), ready: 0 };
+PHOTO.scene.onload = () => { PHOTO.ready = 1; };
+PHOTO.scene.src = 'assets/scene.jpg?v=1797622279';
+const photoMode = () => PHOTO.ready > 0;
+const IMG_W = 1152, IMG_H = 864;
+const P0 = [570, 382];                    // the fists
 const E1 = [405, 632], E2 = [712, 606];   // elbows (left, right)
-const W1 = [545, 440], W2 = [600, 445];   // wrists, hidden under the fists
 
 function photoGeom() {
   // show the whole picture (nothing cropped); spare space gets a blurred backdrop
   const sc = Math.min(W / IMG_W, H / IMG_H);
-  const ox = (W - IMG_W * sc) / 2, oy = (H - IMG_H * sc) / 2;
-  return { sc, ox, oy };
+  return { sc, ox: (W - IMG_W * sc) / 2, oy: (H - IMG_H * sc) / 2 };
 }
-// k > 0: I (left) am winning. The fists sink and roll away from the camera; k < 0: toward it.
-function claspPose(t, strain) {
-  const k = -viewPos, ak = Math.abs(k);
-  const jx = Math.sin(t / 21) * strain * 1.4, jy = Math.cos(t / 17) * strain * 1.0;
-  return {
-    x: P0[0] + 10 * k + jx,
-    y: P0[1] + 72 * Math.pow(ak, 1.2) + jy,
-    s: 1 - 0.1 * k,
-    r: 0.16 * k,
-  };
-}
-function claspMap(c, p) {
-  const dx = p[0] - P0[0], dy = p[1] - P0[1], cs = Math.cos(c.r), sn = Math.sin(c.r);
-  return [c.x + c.s * (dx * cs - dy * sn), c.y + c.s * (dx * sn + dy * cs)];
+function handShift(t, strain) {          // where the fists move to, in picture pixels
+  const k = -viewPos;                     // > 0: I (left) am winning
+  return [44 * k + Math.sin(t / 23) * strain * 1.6, 22 * Math.abs(k) + Math.cos(t / 19) * strain * 1.2];
 }
 function photoClasp() {
-  const g = photoGeom(), c = claspPose(0, 0);
-  return { x: g.ox + c.x * g.sc, y: g.oy + c.y * g.sc, ang: 0 };
+  const g = photoGeom(), d = handShift(0, 0);
+  return { x: g.ox + (P0[0] + d[0]) * g.sc, y: g.oy + (P0[1] + d[1]) * g.sc, ang: 0 };
 }
+
+let warp = null;
+function initWarp() {
+  const c = document.createElement('canvas'); c.width = IMG_W; c.height = IMG_H;
+  const gl = c.getContext('webgl', { premultipliedAlpha: false });
+  if (!gl) return (warp = false);
+  const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}'));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision highp float;
+varying vec2 v; uniform sampler2D tex; uniform vec2 D;
+const vec2 S = vec2(${IMG_W}.,${IMG_H}.), P = vec2(${P0}.), E1 = vec2(${E1}.), E2 = vec2(${E2}.);
+float arm(vec2 q, vec2 e){            // 1 along the forearm near the fist, 0 at the elbow and away from the arm
+  vec2 a = P - e; float L = length(a); vec2 u = a / L;
+  vec2 r = q - e; float t = dot(r, u) / L; float side = abs(r.x*u.y - r.y*u.x);
+  return smoothstep(0., 1., t) * (1. - smoothstep(1.05, 1.35, t)) * (1. - smoothstep(40., 125., side));
+}
+void main(){
+  vec2 q = vec2(v.x, 1. - v.y) * S;
+  float w = max(max(arm(q, E1), arm(q, E2)), 1. - smoothstep(55., 150., length(q - P)));
+  gl_FragColor = texture2D(tex, (q - D * w) / S);
+}`));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, PHOTO.scene);
+  gl.viewport(0, 0, IMG_W, IMG_H);
+  warp = { c, gl, D: gl.getUniformLocation(prog, 'D') };
+}
+
 let backdrop = null, backdropKey = '';
 function drawPhotoBackground() {
   const g = photoGeom();
@@ -652,43 +670,20 @@ function drawPhotoBackground() {
     backdropKey = W + 'x' + H;
   }
   ctx.drawImage(backdrop, 0, 0, W, H);
-  // soft shadow around the picture so it sits in the backdrop
-  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 40;
-  ctx.drawImage(PHOTO.scene, g.ox, g.oy, IMG_W * g.sc, IMG_H * g.sc); ctx.restore();
-}
-// forearm: turn around the elbow so the wrist lands at its new spot; keep its thickness
-function drawForearmPiece(img, E, Wr, Wn) {
-  const ux = Wr[0] - E[0], uy = Wr[1] - E[1], vx = Wn[0] - E[0], vy = Wn[1] - E[1];
-  const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy) || 1;
-  const nx = -uy, ny = ux;                         // perpendicular of the original axis
-  const mx = -vy / lv * lu, my = vx / lv * lu;     // same-width perpendicular of the new axis
-  // M maps u -> v and n -> m :  M = [v m] [u n]^-1
-  const det = ux * ny - nx * uy;
-  const ia = ny / det, ib = -uy / det, ic = -nx / det, id = ux / det;
-  const a = vx * ia + mx * ib, c = vx * ic + mx * id;
-  const b = vy * ia + my * ib, d = vy * ic + my * id;
-  ctx.save();
-  ctx.transform(a, b, c, d, E[0] - (a * E[0] + c * E[1]), E[1] - (b * E[0] + d * E[1]));
-  ctx.drawImage(img, ARMS_AT[0], ARMS_AT[1]);
-  ctx.restore();
 }
 function drawPhotoArms(t, strainMe, strainOp) {
   const g = photoGeom(), strain = Math.max(strainMe, strainOp);
-  const c = claspPose(t, strain);
-  ctx.save();
-  ctx.translate(g.ox, g.oy); ctx.scale(g.sc, g.sc);
-  ctx.filter = `saturate(${1 + strain * .2}) contrast(${1.03 + strain * .05})`;
-  drawForearmPiece(PHOTO.foreR, E2, W2, claspMap(c, W2));
-  drawForearmPiece(PHOTO.foreL, E1, W1, claspMap(c, W1));
-  // soft contact shadow as the fists near the table
-  const low = Math.min(1, (c.y - P0[1]) / 72);
-  if (low > .05) {
-    ctx.filter = 'blur(10px)'; ctx.fillStyle = `rgba(20,14,8,${.35 * low})`;
-    ctx.beginPath(); ctx.ellipse(c.x, 600, 70 * c.s, 12, 0, 0, 7); ctx.fill();
-    ctx.filter = `saturate(${1 + strain * .2}) contrast(${1.03 + strain * .05})`;
+  if (warp === null) initWarp();
+  let src = PHOTO.scene;
+  if (warp) {
+    const d = handShift(t, strain);
+    warp.gl.uniform2f(warp.D, d[0], d[1]);
+    warp.gl.drawArrays(warp.gl.TRIANGLE_STRIP, 0, 4);
+    src = warp.c;
   }
-  ctx.translate(c.x, c.y); ctx.rotate(c.r); ctx.scale(c.s, c.s); ctx.translate(-P0[0], -P0[1]);
-  ctx.drawImage(PHOTO.clasp, ARMS_AT[0], ARMS_AT[1]);
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 40;
+  ctx.filter = `saturate(${1 + strain * .15}) contrast(${1.02 + strain * .04})`;
+  ctx.drawImage(src, g.ox, g.oy, IMG_W * g.sc, IMG_H * g.sc);
   ctx.restore();
 }
 

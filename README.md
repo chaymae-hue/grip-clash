@@ -15,4 +15,4 @@ Moves are sent through a free public relay (MQTT over secure WebSockets), so it 
 Local run (optional): `npm install && npm start` and open http://localhost:3000
 
 ## Images
-The arm-wrestling scene is an AI-generated image. The arms were cut into 3 solid pieces (left forearm, right forearm, clasped hands) that move like real arms: elbows stay planted while the fists roll and sink, so the photo never bends.
+The arm-wrestling scene is an AI-generated image. It is never cut: the arms move by smoothly warping the photo (WebGL), pivoting each forearm from its elbow.
