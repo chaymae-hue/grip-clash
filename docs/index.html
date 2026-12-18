@@ -20,6 +20,9 @@
     <button id="join" class="alt">Join</button>
   </div>
   <p id="err" class="err"></p>
+  <div class="or"><span>no one to play with?</span></div>
+  <div id="levels"><button data-l="easy">Easy</button><button data-l="medium">Medium</button><button data-l="hard">Hard</button></div>
+  <button id="vsBot" class="bot">🤖 Play vs Robot</button>
   <div class="how">
     <b>How to play</b>
     <span>Mash <kbd>SPACE</kbd> (or tap the button) to push.</span>
@@ -30,9 +33,9 @@
 
 <!-- Lobby -->
 <div id="lobby" class="panel hidden">
-  <p class="sub">Room code</p>
+  <p class="sub" id="codeLabel">Room code</p>
   <div id="roomCode" class="bigcode">----</div>
-  <p class="sub">Send this code to your opponent</p>
+  <p class="sub" id="codeHint">Send this code to your opponent</p>
   <ul id="plist"></ul>
   <button id="ready">I'm ready</button>
   <button id="leave" class="ghost">Leave</button>
@@ -68,5 +71,6 @@
 <script src="host.js"></script>
 <script src="game.js"></script>
 <script src="social.js"></script>
+<script src="bot.js"></script>
 </body>
 </html>

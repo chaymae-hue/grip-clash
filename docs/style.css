@@ -85,3 +85,12 @@ kbd { background: #2c2155; border-radius: 4px; padding: 1px 6px; font-family: in
 .crow input { flex: 1; min-width: 0; padding: 8px 10px; font-size: 14px; text-align: left; }
 .crow button { padding: 8px 12px; font-size: 14px; box-shadow: 0 3px 0 #006277; }
 @media (max-width: 700px) { #social { bottom: auto; top: 70px; } }
+
+/* robot mode */
+.or { display: flex; align-items: center; gap: 10px; font-size: 12px; opacity: .6; text-transform: uppercase; letter-spacing: 1px; }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: #3a2b6b; }
+#levels { display: flex; gap: 6px; }
+#levels button { flex: 1; padding: 9px 0; font-size: 13px; background: #2c2155; box-shadow: 0 3px 0 #160f30; opacity: .75; }
+#levels button.sel { background: linear-gradient(#ffe27a, #e0b000); color: #120c24; box-shadow: 0 3px 0 #8a6b00; opacity: 1; }
+button.bot { background: linear-gradient(#7d8a99, #4b5563); box-shadow: 0 5px 0 #262c35; }
+.bigcode.small { font-size: 40px; letter-spacing: 4px; }

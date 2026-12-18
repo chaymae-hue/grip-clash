@@ -46,6 +46,7 @@ function pub(topic, obj) { mq && mq.publish(NS + roomCode + topic, JSON.stringif
 
 // chat / voice messages go straight to the other player
 function sendPeer(obj) {
+  if (typeof bot !== 'undefined' && bot) return botHear(obj);
   if (isHost) { if (guest) pub('/g/' + guest.sid, obj); }
   else pub('/h', { from: sid, m: obj });
 }
@@ -54,6 +55,7 @@ function send(m) {
   else pub('/h', { from: sid, m });
 }
 function teardown() {
+  if (typeof stopBot === 'function') stopBot();
   timers.forEach(clearInterval); timers = [];
   if (hostRoom) hostRoom.close();
   if (mq) { if (!isHost && roomCode) pub('/h', { from: sid, m: { t: 'bye' } });
@@ -148,7 +150,13 @@ const side = i => (i === you ? 0 : 1);
 function handle(m) {
   switch (m.t) {
     case 'error': $('err').textContent = m.msg; break;
-    case 'joined': you = m.you; phase = 'lobby'; show('lobby'); $('roomCode').textContent = m.code; break;
+    case 'joined': {
+      you = m.you; phase = 'lobby'; show('lobby');
+      const vsBot = m.code === 'BOT';
+      $('roomCode').textContent = vsBot ? 'VS ROBOT' : m.code; $('roomCode').classList.toggle('small', vsBot);
+      $('codeLabel').classList.toggle('hidden', vsBot); $('codeHint').classList.toggle('hidden', vsBot);
+      break;
+    }
     case 'lobby': {
       $('plist').innerHTML = [0, 1].map(i => {
         const p = m.players[i];

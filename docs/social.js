@@ -105,9 +105,10 @@ function setVoiceStatus(msg) {
   const btn = $('micBtn');
   btn.textContent = micOn ? '🎤 Mic on' : '🎤 Mic off';
   btn.classList.toggle('on', micOn);
-  btn.disabled = !peerOnline;
+  btn.disabled = !peerOnline || !!(typeof bot !== 'undefined' && bot);
   $('spkBtn').textContent = remoteAudio.muted ? '🔇' : '🔊';
   const st = pc ? pc.connectionState : 'new';
+  if (typeof bot !== 'undefined' && bot) { $('voiceStatus').textContent = 'Robot match: chat only'; return; }
   $('voiceStatus').textContent = msg || (!peerOnline ? 'Waiting for opponent'
     : st === 'connected' ? (theirMicOn ? 'Opponent mic on' : 'Voice connected')
     : (micOn || theirMicOn) ? 'Connecting voice…'
