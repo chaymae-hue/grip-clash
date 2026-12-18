@@ -12,3 +12,8 @@
 Moves are sent through a free public relay (MQTT over secure WebSockets), so it works between any two networks. The room creator's browser runs the match, so keep that tab open and in front.
 
 Local run (optional): `npm install && npm start` and open http://localhost:3000
+
+## Photo credits
+Free-license photos from Pexels (free to use and modify):
+- Arms: photo by Ave Calvar Martinez (pexels.com/photo/4092135), cut out from its background
+- Bar background: photo by Negative Space (pexels.com/photo/34650)

@@ -297,6 +297,7 @@ function geom() {
   return { S, cx, tableY, elbowDX: 150 * S, R: 205 * S };
 }
 function hands() {
+  if (typeof photoMode === 'function' && photoMode()) return photoClasp();
   const g = geom();
   // pos -1 = I (left) win -> hands slam to the right side
   const ang = -viewPos * 1.12;  // radians from vertical
@@ -591,6 +592,66 @@ function drawArms(t, strainMe, strainOp) {
   drawClasp(h, k, strainMe, strainOp, t);
 }
 
+// ---- photo-real scene (free-license Pexels photos, arms cut out from the background) ----
+const PHOTO = { arms: new Image(), bar: new Image(), ready: 0 };
+PHOTO.arms.onload = PHOTO.bar.onload = () => { PHOTO.ready++; };
+PHOTO.arms.src = 'assets/arms.png'; PHOTO.bar.src = 'assets/bar.jpg';
+const photoMode = () => PHOTO.ready >= 2;
+const ARMS_CLASP = [0.5, 0.16];   // where the fists are in the arms image (fraction of w/h)
+
+function photoGeom() {
+  const hs = Math.min(H * 0.8, W * 0.62), ws = hs * PHOTO.arms.width / PHOTO.arms.height;
+  const pivot = { x: W / 2, y: H + hs * 0.26 };          // elbows are below the screen
+  const ang = -viewPos * 0.45;
+  return { hs, ws, pivot, ang };
+}
+function photoClasp() {
+  const g = photoGeom();
+  const lx = (ARMS_CLASP[0] - .5) * g.ws, ly = -g.hs * 1.18 + ARMS_CLASP[1] * g.hs;
+  const c = Math.cos(g.ang), sn = Math.sin(g.ang);
+  return { x: g.pivot.x + lx * c - ly * sn, y: g.pivot.y + lx * sn + ly * c, ang: g.ang };
+}
+function drawPhotoBackground(t) {
+  const b = PHOTO.bar, sc = Math.max(W / b.width, H / b.height);
+  const bw = b.width * sc, bh = b.height * sc;
+  // slow drift for a little life; it's a photo, so keep it subtle
+  const dx = Math.sin(t / 6000) * 8;
+  ctx.drawImage(b, (W - bw) / 2 + dx, (H - bh) / 2, bw, bh);
+  ctx.fillStyle = 'rgba(10,6,4,.35)'; ctx.fillRect(0, 0, W, H);
+  // warm light from above onto the arms
+  const g = ctx.createRadialGradient(W / 2, H * .25, 10, W / 2, H * .4, Math.max(W, H) * .6);
+  g.addColorStop(0, 'rgba(255,190,120,.18)'); g.addColorStop(1, 'rgba(255,190,120,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // neon sign
+  const S = Math.min(W / 900, H / 650);
+  ctx.save(); ctx.font = `italic 800 ${40 * S}px "Trebuchet MS", sans-serif`; ctx.textAlign = 'center';
+  ctx.shadowColor = '#ff2d6f'; ctx.shadowBlur = 28 * S; ctx.fillStyle = '#ffd0df';
+  const fl = .9 + Math.sin(t / 70) * .05;
+  ctx.globalAlpha = fl; ctx.fillText('GRIP CLASH', W / 2, H * .11); ctx.restore();
+}
+function drawPhotoArms(t, strainMe, strainOp) {
+  const g = photoGeom();
+  const strain = Math.max(strainMe, strainOp);
+  const jx = Math.sin(t / 21) * strain * 2.2, jy = Math.cos(t / 17) * strain * 1.5;
+  // soft shadow behind the arms
+  ctx.save();
+  ctx.translate(g.pivot.x + jx, g.pivot.y + jy); ctx.rotate(g.ang);
+  ctx.filter = `blur(${Math.round(18 * g.hs / 700)}px) brightness(0)`; ctx.globalAlpha = .45;
+  ctx.drawImage(PHOTO.arms, -g.ws / 2 + 14, -g.hs * 1.18 + 20, g.ws, g.hs);
+  ctx.filter = 'none'; ctx.globalAlpha = 1;
+  // the arms; flush a little red into the skin as they strain
+  ctx.filter = `saturate(${1 + strain * .25}) contrast(${1.04 + strain * .06})`;
+  ctx.drawImage(PHOTO.arms, -g.ws / 2, -g.hs * 1.18, g.ws, g.hs);
+  ctx.restore();
+  // near edge of the table, out of focus: hides where the photo of the arms ends
+  const fg = ctx.createLinearGradient(0, H * .7, 0, H * .86);
+  fg.addColorStop(0, 'rgba(14,8,5,0)'); fg.addColorStop(.55, 'rgba(14,8,5,.88)'); fg.addColorStop(1, 'rgba(8,5,3,1)');
+  ctx.fillStyle = fg; ctx.fillRect(0, H * .7, W, H * .3);
+  const sheen = ctx.createLinearGradient(0, H * .8, 0, H * .84);
+  sheen.addColorStop(0, 'rgba(255,190,130,0)'); sheen.addColorStop(.5, 'rgba(255,190,130,.10)'); sheen.addColorStop(1, 'rgba(255,190,130,0)');
+  ctx.fillStyle = sheen; ctx.fillRect(0, H * .8, W, H * .04);
+}
+
 let last = performance.now();
 function frame(t) {
   const dt = Math.min(50, t - last); last = t;
@@ -601,15 +662,16 @@ function frame(t) {
 
   ctx.save();
   if (shake > .5) { ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake); shake *= .88; }
-  drawBackground(t);
+  if (photoMode()) drawPhotoBackground(t); else drawBackground(t);
 
   if (phase !== 'menu' && phase !== 'lobby') {
     const h = hands();
     const me = players[you] || { f: 0 }, op = players[1 - you] || { f: 0 };
-    drawArms(t, Math.min(1, me.f / 30 + myPunch * .3), Math.min(1, op.f / 30));
+    const sM = Math.min(1, me.f / 30 + myPunch * .3), sO = Math.min(1, op.f / 30);
+    if (photoMode()) drawPhotoArms(t, sM, sO); else drawArms(t, sM, sO);
 
     // tension meter
-    const g = geom(), bw = 360 * g.S, by = g.tableY + 120 * g.S;
+    const g = geom(), bw = 360 * g.S, by = photoMode() ? H * .9 : g.tableY + 120 * g.S;
     ctx.fillStyle = '#0008'; ctx.fillRect(g.cx - bw / 2 - 4, by - 4, bw + 8, 22);
     const lg = ctx.createLinearGradient(g.cx - bw / 2, 0, g.cx + bw / 2, 0);
     lg.addColorStop(0, '#a3263c'); lg.addColorStop(.5, '#444'); lg.addColorStop(1, '#1c9bb3');
@@ -619,7 +681,7 @@ function frame(t) {
   } else {
     // idle demo arms in menu
     viewPos = Math.sin(t / 900) * .25;
-    drawArms(t, .35 + Math.sin(t / 700) * .2, .35 - Math.sin(t / 700) * .2);
+    if (photoMode()) drawPhotoArms(t, .25, .25); else drawArms(t, .35 + Math.sin(t / 700) * .2, .35 - Math.sin(t / 700) * .2);
   }
 
   // sparks
