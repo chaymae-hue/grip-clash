@@ -607,7 +607,7 @@ function drawArms(t, strainMe, strainOp) {
 const PHOTO = { scene: new Image(), clasp: new Image(), foreL: new Image(), foreR: new Image(), ready: 0 };
 for (const [k, f] of [['scene', 'scene.jpg'], ['clasp', 'clasp.png'], ['foreL', 'fore_l.png'], ['foreR', 'fore_r.png']]) {
   PHOTO[k].onload = () => { PHOTO.ready++; };
-  PHOTO[k].src = `assets/${f}?v=1797621196`;
+  PHOTO[k].src = `assets/${f}?v=1797621798`;
 }
 const photoMode = () => PHOTO.ready >= 4;
 const IMG_W = 1152, IMG_H = 864;     // scene size
@@ -617,8 +617,9 @@ const E1 = [405, 632], E2 = [712, 606];   // elbows (left, right)
 const W1 = [545, 440], W2 = [600, 445];   // wrists, hidden under the fists
 
 function photoGeom() {
-  const sc = Math.max(W / IMG_W, H / IMG_H);
-  const ox = (W - IMG_W * sc) / 2, oy = Math.min(0, (H - IMG_H * sc) * .35);
+  // show the whole picture (nothing cropped); spare space gets a blurred backdrop
+  const sc = Math.min(W / IMG_W, H / IMG_H);
+  const ox = (W - IMG_W * sc) / 2, oy = (H - IMG_H * sc) / 2;
   return { sc, ox, oy };
 }
 // k > 0: I (left) am winning. The fists sink and roll away from the camera; k < 0: toward it.
@@ -640,9 +641,20 @@ function photoClasp() {
   const g = photoGeom(), c = claspPose(0, 0);
   return { x: g.ox + c.x * g.sc, y: g.oy + c.y * g.sc, ang: 0 };
 }
+let backdrop = null, backdropKey = '';
 function drawPhotoBackground() {
   const g = photoGeom();
-  ctx.drawImage(PHOTO.scene, g.ox, g.oy, IMG_W * g.sc, IMG_H * g.sc);
+  if (backdropKey !== W + 'x' + H) {           // blurred, darker copy of the scene for the margins
+    backdrop = document.createElement('canvas'); backdrop.width = Math.ceil(W / 4); backdrop.height = Math.ceil(H / 4);
+    const b = backdrop.getContext('2d'), cs = Math.max(backdrop.width / IMG_W, backdrop.height / IMG_H);
+    b.filter = 'blur(6px) brightness(.55)';
+    b.drawImage(PHOTO.scene, (backdrop.width - IMG_W * cs) / 2, (backdrop.height - IMG_H * cs) / 2, IMG_W * cs, IMG_H * cs);
+    backdropKey = W + 'x' + H;
+  }
+  ctx.drawImage(backdrop, 0, 0, W, H);
+  // soft shadow around the picture so it sits in the backdrop
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 40;
+  ctx.drawImage(PHOTO.scene, g.ox, g.oy, IMG_W * g.sc, IMG_H * g.sc); ctx.restore();
 }
 // forearm: turn around the elbow so the wrist lands at its new spot; keep its thickness
 function drawForearmPiece(img, E, Wr, Wn) {
